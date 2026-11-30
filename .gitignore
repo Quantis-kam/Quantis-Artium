@@ -1,0 +1,22 @@
+# Dépendances
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Variables d'environnement locales
+.env
+.env.local
+.env.*.local
+
+# Instance PostgreSQL locale & stockage médias local
+.local/
+storage/
+
+# Logs & artefacts temporaires
+*.log
+npm-debug.log*
+coverage/
+tsconfig.tsbuildinfo
+

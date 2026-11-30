@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: quantis-atrium-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quantis_owner
+      POSTGRES_DB: quantis_atrium
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - '54322:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U quantis_owner -d quantis_atrium']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+

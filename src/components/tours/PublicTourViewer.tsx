@@ -1,0 +1,577 @@
+'use client';
+
+import '@photo-sphere-viewer/core/index.css';
+import '@photo-sphere-viewer/markers-plugin/index.css';
+
+import type { Viewer } from '@photo-sphere-viewer/core';
+import type { MarkerConfig, MarkersPlugin } from '@photo-sphere-viewer/markers-plugin';
+import {
+  Camera,
+  Check,
+  Compass,
+  Download,
+  Info,
+  MapPin,
+  QrCode,
+  Share2,
+  X,
+} from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { EstablishmentType, HotspotKind } from '@/db/schema/enums';
+import type { Dictionary } from '@/i18n';
+import type { SerializedSceneView } from './SceneUploadManager';
+import type { SerializedHotspotView } from './TourEditor360';
+import type { SerializedTourSummary } from './ToursOverviewPanel';
+
+export interface PublicEstablishmentDisplay {
+  id: string;
+  slug: string;
+  name: string;
+  type: EstablishmentType;
+  city: string;
+  country: string;
+  address: string | null;
+  phone: string | null;
+  description: string | null;
+}
+
+interface PublicTourViewerProps {
+  establishment: PublicEstablishmentDisplay;
+  tour: SerializedTourSummary;
+  scenes: SerializedSceneView[];
+  hotspots: SerializedHotspotView[];
+  labels: Dictionary['publicTour'];
+  typeLabel: string;
+  embedded?: boolean;
+  fullscreenHref?: string;
+  fullscreenLabel?: string;
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function selectProgressiveUrl(scene: SerializedSceneView): string | null {
+  if (typeof window === 'undefined') {
+    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
+  }
+  const nav = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  const slowOrMobile =
+    Boolean(nav.connection?.saveData) ||
+    nav.connection?.effectiveType === '2g' ||
+    nav.connection?.effectiveType === '3g' ||
+    window.innerWidth < 768;
+
+  if (slowOrMobile) {
+    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
+  }
+  return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
+}
+
+function buildPublicPinElement(
+  kind: HotspotKind,
+  label: string
+): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `qa-hotspot-pin qa-hotspot-pin--${kind}`;
+  btn.setAttribute('aria-label', label);
+
+  const iconSpan = document.createElement('span');
+  iconSpan.textContent =
+    kind === 'navigation'
+      ? '↗'
+      : kind === 'info'
+        ? 'i'
+        : kind === 'menu_item'
+          ? '•'
+          : '★';
+
+  const textSpan = document.createElement('span');
+  textSpan.textContent = label;
+
+  btn.appendChild(iconSpan);
+  btn.appendChild(textSpan);
+  return btn;
+}
+
+export function PublicTourViewer({
+  establishment,
+  tour,
+  scenes,
+  hotspots,
+  labels,
+  typeLabel,
+  embedded = false,
+  fullscreenHref,
+  fullscreenLabel,
+}: PublicTourViewerProps) {
+  const [activeSceneId, setActiveSceneId] = useState<string>(
+    () =>
+      scenes.find((s) => s.id === tour.initialSceneId)?.id ??
+      scenes[0]?.id ??
+      ''
+  );
+  const [activeInfoHotspot, setActiveInfoHotspot] =
+    useState<SerializedHotspotView | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+
+  const activeScene = useMemo(
+    () => scenes.find((s) => s.id === activeSceneId) ?? scenes[0] ?? null,
+    [scenes, activeSceneId]
+  );
+
+  const activeSceneHotspots = useMemo(
+    () =>
+      activeScene
+        ? hotspots.filter((h) => h.sceneId === activeScene.id)
+        : [],
+    [hotspots, activeScene]
+  );
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const viewerRef = useRef<Viewer | null>(null);
+  const markersPluginRef = useRef<MarkersPlugin | null>(null);
+  const loadedSceneIdRef = useRef<string | null>(null);
+
+  const hotspotsRef = useRef(activeSceneHotspots);
+  hotspotsRef.current = activeSceneHotspots;
+
+  const handlersRef = useRef({
+    navigate: (sceneId: string) => {
+      setActiveInfoHotspot(null);
+      setActiveSceneId(sceneId);
+    },
+    showInfo: (hotspot: SerializedHotspotView) => {
+      setActiveInfoHotspot(hotspot);
+    },
+  });
+
+  useEffect(() => {
+    if (!containerRef.current || !activeScene || viewerRef.current) {
+      return;
+    }
+
+    let cancelled = false;
+    let instance: Viewer | null = null;
+    const initialScene = activeScene;
+    const initialUrl = selectProgressiveUrl(initialScene);
+    if (!initialUrl) {
+      return;
+    }
+
+    async function boot() {
+      const [{ Viewer: PsvViewer }, { MarkersPlugin: PsvMarkersPlugin }] =
+        await Promise.all([
+          import('@photo-sphere-viewer/core'),
+          import('@photo-sphere-viewer/markers-plugin'),
+        ]);
+
+      if (cancelled || !containerRef.current) {
+        return;
+      }
+
+      instance = new PsvViewer({
+        container: containerRef.current,
+        panorama: initialUrl!,
+        defaultYaw: initialScene.initialYaw,
+        defaultPitch: initialScene.initialPitch,
+        navbar: ['zoom', 'move', 'fullscreen'],
+        plugins: [[PsvMarkersPlugin, {}]],
+      });
+
+      const markersPlugin =
+        instance.getPlugin<MarkersPlugin>(PsvMarkersPlugin);
+
+      markersPlugin.addEventListener('select-marker', (event) => {
+        const matched = hotspotsRef.current.find(
+          (h) => h.id === event.marker.id
+        );
+        if (!matched) {
+          return;
+        }
+        if (matched.kind === 'navigation' && matched.targetSceneId) {
+          handlersRef.current.navigate(matched.targetSceneId);
+        } else {
+          handlersRef.current.showInfo(matched);
+        }
+      });
+
+      viewerRef.current = instance;
+      markersPluginRef.current = markersPlugin;
+      loadedSceneIdRef.current = initialScene.id;
+
+      const initialMarkers: MarkerConfig[] = hotspotsRef.current.map((h) => ({
+        id: h.id,
+        position: { yaw: h.yaw, pitch: h.pitch },
+        element: buildPublicPinElement(h.kind, h.label),
+        tooltip: { content: escapeHtml(h.label), position: 'top center' },
+      }));
+      markersPlugin.setMarkers(initialMarkers);
+    }
+
+    void boot();
+
+    return () => {
+      cancelled = true;
+      if (instance) {
+        instance.destroy();
+      }
+      viewerRef.current = null;
+      markersPluginRef.current = null;
+      loadedSceneIdRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenes.length > 0]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || !activeScene) {
+      return;
+    }
+    if (loadedSceneIdRef.current === activeScene.id) {
+      return;
+    }
+    const nextUrl = selectProgressiveUrl(activeScene);
+    if (!nextUrl) {
+      return;
+    }
+
+    loadedSceneIdRef.current = activeScene.id;
+    void viewer.setPanorama(nextUrl, {
+      position: {
+        yaw: activeScene.initialYaw,
+        pitch: activeScene.initialPitch,
+      },
+      transition: {
+        speed: 900,
+        rotation: true,
+        effect: 'fade',
+      },
+      showLoader: true,
+    });
+  }, [activeScene]);
+
+  useEffect(() => {
+    const markersPlugin = markersPluginRef.current;
+    if (!markersPlugin) {
+      return;
+    }
+    const nextMarkers: MarkerConfig[] = activeSceneHotspots.map((h) => ({
+      id: h.id,
+      position: { yaw: h.yaw, pitch: h.pitch },
+      element: buildPublicPinElement(h.kind, h.label),
+      tooltip: { content: escapeHtml(h.label), position: 'top center' },
+    }));
+    markersPlugin.setMarkers(nextMarkers);
+  }, [activeSceneHotspots]);
+
+  async function handleCopyShareLink() {
+    if (typeof window === 'undefined' || !navigator.clipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignorer si le presse-papier est bloqué
+    }
+  }
+
+  const qrApiUrl = `/api/public/tours/${encodeURIComponent(tour.qrCodeSlug)}/qr`;
+
+  const viewerStage = (
+    <>
+      {!activeScene ? (
+        <section className="rounded-3xl border border-[#e7dfd1] bg-white p-8 text-center text-sm text-[#5a6270]">
+          {labels.emptyScenes}
+        </section>
+      ) : (
+        <>
+          {/* Visionneuse immersive */}
+          <div className="relative overflow-hidden rounded-3xl border border-[#e7dfd1] bg-[#14181f] shadow-md">
+            {activeScene.fallbackUrl ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 scale-105 bg-cover bg-center opacity-40 blur-md"
+                style={{ backgroundImage: `url(${activeScene.fallbackUrl})` }}
+              />
+            ) : null}
+
+            <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-full bg-[#14181f]/80 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
+              {activeScene.title}
+            </div>
+
+            <div
+              ref={containerRef}
+              className="relative z-10 h-[440px] w-full sm:h-[560px]"
+            />
+
+            {activeInfoHotspot ? (
+              <div className="absolute bottom-14 left-4 z-20 max-w-xs rounded-2xl border border-[#e7dfd1] bg-white/95 p-4 shadow-lg backdrop-blur-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#176b54]">
+                    <Info className="h-4 w-4" />
+                    <span>{activeInfoHotspot.label}</span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={labels.infoClose}
+                    onClick={() => setActiveInfoHotspot(null)}
+                    className="rounded-lg p-1 text-[#5a6270] hover:bg-[#faf7f2]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {activeInfoHotspot.description ? (
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#5a6270]">
+                    {activeInfoHotspot.description}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Sélecteur des espaces */}
+          <section className="rounded-3xl border border-[#e7dfd1] bg-white p-5 shadow-sm">
+            <h2 className="mb-3 text-sm font-semibold text-[#14181f]">
+              {labels.roomsTitle}
+            </h2>
+            <div className="flex gap-3 overflow-x-auto pb-1">
+              {scenes.map((scene) => {
+                const isCurrent = scene.id === activeScene.id;
+                return (
+                  <button
+                    key={scene.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveInfoHotspot(null);
+                      setActiveSceneId(scene.id);
+                    }}
+                    className={`flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl border text-left transition ${
+                      isCurrent
+                        ? 'border-[#14181f] ring-2 ring-[#b88a44]/60'
+                        : 'border-[#e7dfd1] hover:border-[#b88a44]'
+                    }`}
+                  >
+                    <div className="h-20 w-full bg-[#14181f]/10">
+                      {scene.thumbnailUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={scene.thumbnailUrl}
+                          alt={scene.title}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : null}
+                    </div>
+                    <div className="p-2.5">
+                      <p className="truncate text-xs font-semibold text-[#14181f]">
+                        {scene.title}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </>
+      )}
+    </>
+  );
+
+  const qrModal = showQrModal ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={labels.qrModalTitle}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+    >
+      <div className="w-full max-w-sm rounded-3xl border border-[#e7dfd1] bg-white p-6 shadow-xl">
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="text-lg font-semibold text-[#14181f]">
+            {labels.qrModalTitle}
+          </h2>
+          <button
+            type="button"
+            aria-label={labels.qrClose}
+            onClick={() => setShowQrModal(false)}
+            className="rounded-lg p-1 text-[#5a6270] hover:bg-[#faf7f2]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <p className="mt-1.5 text-xs leading-relaxed text-[#5a6270]">
+          {labels.qrModalSubtitle}
+        </p>
+
+        <div className="mt-5 flex justify-center rounded-2xl border border-[#e7dfd1] bg-[#faf7f2] p-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={`${qrApiUrl}?format=svg`}
+            alt={labels.qrModalTitle}
+            className="h-52 w-52 rounded-xl bg-white p-2"
+          />
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <a
+            href={`${qrApiUrl}?format=png&download=1`}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#14181f] px-3 py-2.5 text-xs font-medium text-white transition hover:bg-[#232a36]"
+          >
+            <Download className="h-3.5 w-3.5 text-[#d9b26f]" />
+            {labels.qrDownloadPng}
+          </a>
+          <a
+            href={`${qrApiUrl}?format=svg&download=1`}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#e7dfd1] bg-white px-3 py-2.5 text-xs font-medium text-[#14181f] transition hover:bg-[#faf7f2]"
+          >
+            <Download className="h-3.5 w-3.5 text-[#b88a44]" />
+            {labels.qrDownloadSvg}
+          </a>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  if (embedded) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-[#14181f]">{tour.title}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {fullscreenHref && fullscreenLabel ? (
+              <Link
+                href={fullscreenHref}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#e7dfd1] bg-white px-3 py-1.5 text-xs font-medium text-[#14181f] transition hover:border-[#b88a44] hover:bg-[#faf7f2]"
+              >
+                <Compass className="h-3.5 w-3.5 text-[#b88a44]" />
+                {fullscreenLabel}
+              </Link>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#e7dfd1] bg-white px-3 py-1.5 text-xs font-medium text-[#14181f] transition hover:bg-[#faf7f2]"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-[#176b54]" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5 text-[#b88a44]" />
+              )}
+              {copied ? labels.linkCopied : labels.shareButton}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#14181f] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#232a36]"
+            >
+              <QrCode className="h-3.5 w-3.5 text-[#d9b26f]" />
+              {labels.qrButton}
+            </button>
+          </div>
+        </div>
+
+        {viewerStage}
+        {qrModal}
+      </div>
+    );
+  }
+
+  return (
+    <div className="qa-obsidian-stage min-h-screen text-white">
+      {/* Barre supérieure Galerie 360° */}
+      <header className="sticky top-0 z-40 border-b border-[#dfc084]/20 bg-[#0b0e14]/88 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200 ring-1 ring-emerald-400/30">
+                <Compass className="h-3 w-3" />
+                {labels.badge}
+              </span>
+              <span className="rounded-full border border-[#dfc084]/30 bg-[#dfc084]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#ead098]">
+                {typeLabel}
+              </span>
+            </div>
+
+            <h1 className="font-display mt-1.5 truncate text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              <Link
+                href={`/etablissements/${encodeURIComponent(establishment.slug)}`}
+                className="transition hover:text-[#dfc084]"
+              >
+                {establishment.name}
+              </Link>{' '}
+              — {tour.title}
+            </h1>
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-[#adb6c5]">
+              <MapPin className="h-3.5 w-3.5 text-[#dfc084]" />
+              {establishment.city}, {establishment.country}
+              {establishment.address ? ` · ${establishment.address}` : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/15"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-300" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5 text-[#dfc084]" />
+              )}
+              {copied ? labels.linkCopied : labels.shareButton}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="qa-gold-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              {labels.qrButton}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+        {viewerStage}
+
+        {/* Appel à l'action capture */}
+        <section className="qa-glass-dark flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
+          <div>
+            <p className="text-sm font-semibold text-white">
+              {labels.ctaPrompt}
+            </p>
+            <p className="text-xs text-[#adb6c5]">{labels.poweredBy}</p>
+          </div>
+
+          <Link
+            href="/demande-capture"
+            className="qa-gold-btn inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            {labels.ctaButton}
+          </Link>
+        </section>
+      </main>
+
+      {qrModal}
+    </div>
+  );
+}
+
