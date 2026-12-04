@@ -1,7 +1,7 @@
-.local
-storage
-coverage
-tests
+/.local
+/storage
+/coverage
+/tests
 *.log
 .env
 .env.local
