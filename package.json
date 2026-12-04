@@ -20,7 +20,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "db:seed:showcase": "tsx src/db/seed-showcase.ts"
+    "db:seed:showcase": "tsx src/db/seed-showcase.ts",
+    "db:setup:remote": "tsx scripts/setup-remote-db.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

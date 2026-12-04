@@ -27,10 +27,14 @@ export function getTrackingSecretFromEnv(
   envKey = 'ORDER_TRACKING_SECRET'
 ): string {
   loadLocalEnvOnce();
-  return (
-    process.env[envKey] ||
-    process.env.ORDER_TRACKING_SECRET ||
-    'quantis-dev-order-tracking-secret'
-  );
+  const secret = process.env[envKey] || process.env.ORDER_TRACKING_SECRET;
+  if (secret) {
+    return secret;
+  }
+  // En production, un secret par défaut (public) permettrait de forger des jetons
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(`Variable d'environnement manquante : ${envKey}`);
+  }
+  return 'quantis-dev-order-tracking-secret';
 }
 

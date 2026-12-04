@@ -9,6 +9,8 @@ import { subscribeDeliveryEventsForEstablishment } from '@/lib/realtime/delivery
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+// Flux temps réel : Vercel coupe la fonction à cette limite, le client se reconnecte.
+export const maxDuration = 300;
 
 const paramsSchema = z.object({
   establishmentId: z.string().uuid('Identifiant établissement invalide.'),

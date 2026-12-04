@@ -1,0 +1,7 @@
+.local
+storage
+coverage
+tests
+*.log
+.env
+.env.local

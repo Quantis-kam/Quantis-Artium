@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { OrderStatus } from '@/db/schema/enums';
+import { ensureRealtimeListener, publishRealtime } from './pg-bridge';
 
 export interface KitchenBusEvent {
   type: 'order.created' | 'order.updated';
@@ -27,14 +28,19 @@ function channelForEstablishment(establishmentId: string): string {
   return `kitchen:${establishmentId}`;
 }
 
-export function emitKitchenEvent(event: KitchenBusEvent): void {
+function deliverLocally(event: KitchenBusEvent): void {
   getKitchenBus().emit(channelForEstablishment(event.establishmentId), event);
+}
+
+export function emitKitchenEvent(event: KitchenBusEvent): void {
+  publishRealtime('quantis_kitchen', event, deliverLocally);
 }
 
 export function subscribeKitchenEvents(
   establishmentId: string,
   listener: (event: KitchenBusEvent) => void
 ): () => void {
+  ensureRealtimeListener('quantis_kitchen', deliverLocally);
   const bus = getKitchenBus();
   const channel = channelForEstablishment(establishmentId);
   bus.on(channel, listener);

@@ -1,6 +1,6 @@
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
-import { getAdminDatabaseUrl, getDatabaseUrl } from './env';
+import { getAdminDatabaseUrl, getDatabaseUrl, getPoolOptions } from './env';
 import * as schema from './schema';
 
 export type AppDatabase = PostgresJsDatabase<typeof schema>;
@@ -29,8 +29,10 @@ function getCache(): GlobalDbCache {
 export function getSqlClient(): Sql {
   const cache = getCache();
   if (!cache.appSql) {
+    const pool = getPoolOptions();
     cache.appSql = postgres(getDatabaseUrl(), {
-      max: 10,
+      max: pool.max,
+      prepare: pool.prepare,
       idle_timeout: 20,
       connect_timeout: 10,
       onnotice: () => {},

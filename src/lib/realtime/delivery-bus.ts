@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { DeliveryStatus } from '@/db/schema/enums';
+import { ensureRealtimeListener, publishRealtime } from './pg-bridge';
 
 export interface DeliveryBusEvent {
   type: 'delivery.updated';
@@ -35,16 +36,21 @@ function channelForOrder(orderId: string): string {
   return `delivery:order:${orderId}`;
 }
 
-export function emitDeliveryEvent(event: DeliveryBusEvent): void {
+function deliverLocally(event: DeliveryBusEvent): void {
   const bus = getDeliveryBus();
   bus.emit(channelForEstablishment(event.establishmentId), event);
   bus.emit(channelForOrder(event.orderId), event);
+}
+
+export function emitDeliveryEvent(event: DeliveryBusEvent): void {
+  publishRealtime('quantis_delivery', event, deliverLocally);
 }
 
 export function subscribeDeliveryEventsForEstablishment(
   establishmentId: string,
   listener: (event: DeliveryBusEvent) => void
 ): () => void {
+  ensureRealtimeListener('quantis_delivery', deliverLocally);
   const bus = getDeliveryBus();
   const channel = channelForEstablishment(establishmentId);
   bus.on(channel, listener);
@@ -57,6 +63,7 @@ export function subscribeDeliveryEventsForOrder(
   orderId: string,
   listener: (event: DeliveryBusEvent) => void
 ): () => void {
+  ensureRealtimeListener('quantis_delivery', deliverLocally);
   const bus = getDeliveryBus();
   const channel = channelForOrder(orderId);
   bus.on(channel, listener);
