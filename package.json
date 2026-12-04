@@ -31,6 +31,7 @@
     "@photo-sphere-viewer/markers-plugin": "^5.15.1",
     "@photo-sphere-viewer/stereo-plugin": "^5.15.1",
     "@types/three": "^0.187.0",
+    "@vercel/blob": "^2.9.0",
     "drizzle-orm": "^0.41.0",
     "lucide-react": "^0.487.0",
     "next": "^15.3.0",

@@ -7,7 +7,7 @@ inscriptible ni processus permanent :
 | Besoin | Service conseillé | Pourquoi |
 | --- | --- | --- |
 | PostgreSQL | **Neon**, région `aws-eu-central-1` (Francfort) | RLS, rôles, LISTEN/NOTIFY, pooler intégré |
-| Médias (panoramas, photos de plats) | **Cloudflare R2** (ou S3) | le disque des fonctions est en lecture seule |
+| Médias (panoramas, photos de plats) | **Vercel Blob privé** (ou **Cloudflare R2** / S3) | le disque des fonctions est en lecture seule |
 | Hébergement | **Vercel**, région `cdg1` (Paris, dans `vercel.json`) | proche de la base et de l'Afrique de l'Ouest |
 
 Supabase convient aussi pour la base (pooler « Supavisor » en mode transaction +
@@ -46,8 +46,13 @@ L'isolation par établissement est conservée : le contexte RLS est posé par
 `set_config(…, true)` à l'intérieur de chaque transaction, ce qui reste sûr avec
 un pooler en mode transaction.
 
-## 2. Stockage des médias (Cloudflare R2)
+## 2. Stockage des médias (Vercel Blob privé ou Cloudflare R2)
 
+**Option A — Vercel Blob (recommandée, 100 % native Vercel)** :
+1. Créer un store **Blob privé** (`access: private`, région `cdg1` Paris) dans le projet Vercel ; `BLOB_READ_WRITE_TOKEN` est injecté automatiquement.
+2. Régler `STORAGE_DRIVER=vercel-blob` et `STORAGE_BLOB_ACCESS=private`. Les médias restent servis via `/api/media/*` (contrôle RBAC & brouillons).
+
+**Option B — Cloudflare R2 / S3** :
 1. Créer un bucket `quantis-atrium-media`.
 2. Créer un jeton API R2 « lecture et écriture d'objets » limité à ce bucket.
 3. Optionnel : domaine public ou CDN sur le bucket → `STORAGE_CDN_URL`.

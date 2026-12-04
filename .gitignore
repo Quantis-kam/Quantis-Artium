@@ -2,8 +2,8 @@
 node_modules/
 
 # Next.js
-.next/
-out/
+/.next/
+/out/
 
 # Variables d'environnement locales
 .env
@@ -11,8 +11,8 @@ out/
 .env.*.local
 
 # Instance PostgreSQL locale & stockage médias local
-.local/
-storage/
+/.local/
+/storage/
 
 # Logs & artefacts temporaires
 *.log

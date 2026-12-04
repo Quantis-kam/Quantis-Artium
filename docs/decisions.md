@@ -136,6 +136,11 @@ Ce document trace les choix techniques structurants pour éviter toute divergenc
 - **Décision** : Propager la session utilisateur (`getServerSession`) et le contexte client par établissement (`getClientContextForEstablishment` sous `withPublicReadContext(..., userId)`) vers `/reserver/[slug]`, `/menu/[slug]` et `/etablissements/[slug]`. Enregistrer automatiquement le premier numéro `phone` saisi lors d'une réservation ou d'une commande sur `users.phone` s'il était vide, pré-remplir automatiquement le champ `tableLabel` du menu digital à partir de la réservation active du client dans l'établissement, remplacer les champs redondants par une carte d'identité express modifiable à la demande, et transformer `/espace` pour les comptes `client` en un tableau de bord personnel (`ClientConciergeDashboard` + `PATCH /api/auth/me`) exposant uniquement leurs réservations et commandes (`customer_user_id = app_current_user_id()`).
 - **Raison** : Éliminer toute ressaisie frustrante (nom, e-mail, téléphone, numéro de table réservée) pour un client connecté tout en préservant strictement le cloisonnement PostgreSQL RLS sans nouvelle table ni exposition inter-clients.
 
+## ADR-026 : Adaptateur de stockage Vercel Blob privé (`STORAGE_DRIVER=vercel-blob`) pour déploiement natif Vercel
+- **Date** : 2026-12-04
+- **Décision** : Implémenter `VercelBlobStorageAdapter` (`src/lib/storage/blob.ts`) au-dessus de `@vercel/blob` avec `access: 'private'` par défaut, `addRandomSuffix: false` et diffusion systématique via `/api/media/*` (jamais d'URL publique directe non vérifiée). Auto-détecter `vercel-blob` sur Vercel lorsque `BLOB_READ_WRITE_TOKEN` (ou `BLOB_STORE_ID`) est présent et `STORAGE_DRIVER` n'est pas fixé.
+- **Raison** : Permettre un déploiement 100 % natif sur Vercel (`cdg1` Paris) sans dépendance à un compte S3/R2 externe tout en préservant strictement l'isolation des brouillons et preuves de livraison par établissement.
+
 
 
 
