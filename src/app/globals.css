@@ -249,3 +249,699 @@ textarea:focus {
   background: #d97706;
   box-shadow: 0 0 0 6px rgba(217, 119, 6, 0.35);
 }
+
+/* ═══════════ Visite immersive plein écran (Quantis Atrium) ═══════════ */
+.qa-tour .psv-container,
+.qa-tour .psv-canvas-container {
+  background: #0b0e14;
+}
+.qa-tour .psv-loader-container {
+  display: none;
+}
+
+.qa-tour-glass {
+  background: rgba(11, 14, 20, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+.qa-tour-panel {
+  background: rgba(11, 14, 20, 0.86);
+  border-right: 1px solid rgba(223, 192, 132, 0.18);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.qa-tour-scroll {
+  scrollbar-width: none;
+}
+.qa-tour-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.qa-tour-monogram {
+  display: inline-flex;
+  width: 72px;
+  height: 72px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(223, 192, 132, 0.85);
+  background: radial-gradient(circle at 30% 25%, rgba(223, 192, 132, 0.35), rgba(11, 14, 20, 0.85) 70%);
+  color: #f3dfb0;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 0 6px rgba(223, 192, 132, 0.12);
+}
+.qa-tour-monogram--sm {
+  width: 38px;
+  height: 38px;
+  font-size: 14px;
+  box-shadow: none;
+}
+
+.qa-tour-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9999px;
+  padding: 14px 30px;
+  background: linear-gradient(135deg, #f0d9a2, #c99a4f);
+  color: #14181f;
+  font-weight: 700;
+  font-size: 15px;
+  box-shadow: 0 12px 32px rgba(201, 154, 79, 0.35);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.qa-tour-start:hover {
+  transform: translateY(-1px) scale(1.02);
+  box-shadow: 0 16px 40px rgba(201, 154, 79, 0.45);
+}
+
+.qa-tour-whatsapp,
+.qa-tour-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9999px;
+  padding: 11px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  transition: filter 0.2s ease, background 0.2s ease;
+}
+.qa-tour-whatsapp {
+  background: #25d366;
+  color: #08331a;
+}
+.qa-tour-whatsapp:hover {
+  filter: brightness(1.08);
+}
+.qa-tour-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+.qa-tour-ghost:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.qa-tour-icon {
+  display: inline-flex;
+  width: 42px;
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: #ffffff;
+  background: rgba(11, 14, 20, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: background 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+.qa-tour-icon:hover {
+  background: rgba(11, 14, 20, 0.78);
+  border-color: rgba(223, 192, 132, 0.6);
+  transform: scale(1.05);
+}
+.qa-tour-icon--on {
+  background: #dfc084;
+  color: #14181f;
+}
+.qa-tour-icon--gold {
+  background: linear-gradient(135deg, #f0d9a2, #c99a4f);
+  color: #14181f;
+  border-color: transparent;
+}
+.qa-tour-icon--whatsapp {
+  background: #25d366;
+  color: #08331a;
+  border-color: transparent;
+}
+
+.qa-tour-tab {
+  flex-shrink: 0;
+  border-radius: 9999px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(11, 14, 20, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.qa-tour-tab:hover {
+  background: rgba(11, 14, 20, 0.75);
+}
+.qa-tour-tab--active {
+  background: linear-gradient(135deg, #f0d9a2, #c99a4f);
+  color: #14181f;
+  border-color: transparent;
+}
+
+.qa-tour-thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 112px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 12px;
+  background-color: #1d232d;
+  background-size: 200% 100%;
+  background-position: center;
+  border: 2px solid transparent;
+  opacity: 0.78;
+  transition: opacity 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+.qa-tour-thumb:hover {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+.qa-tour-thumb--active {
+  opacity: 1;
+  border-color: #dfc084;
+}
+.qa-tour-thumb__label {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 14px 6px 4px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .qa-tour-thumb {
+    width: 88px;
+    height: 52px;
+  }
+}
+
+/* Bulles de navigation dans la visite */
+.qa-bubble {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 64px;
+  cursor: pointer;
+}
+.qa-bubble__img {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 3px solid rgba(255, 255, 255, 0.95);
+  background-color: rgba(11, 14, 20, 0.6);
+  background-size: 250% 100%;
+  background-position: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(223, 192, 132, 0.55);
+  animation: qa-bubble-pulse 2.6s ease-out infinite;
+  transition: transform 0.25s ease, border-color 0.25s ease;
+}
+.qa-bubble__arrow {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #f0d9a2, #c99a4f);
+  color: #14181f;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.qa-bubble__label {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translate(-50%, 4px);
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: rgba(11, 14, 20, 0.82);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.qa-bubble:hover .qa-bubble__img,
+.qa-bubble:focus-visible .qa-bubble__img {
+  transform: scale(1.12);
+  border-color: #dfc084;
+}
+.qa-bubble:hover .qa-bubble__label,
+.qa-bubble:focus-visible .qa-bubble__label {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media (hover: none) {
+  .qa-bubble__label {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@keyframes qa-bubble-pulse {
+  0% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(223, 192, 132, 0.55); }
+  70% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 14px rgba(223, 192, 132, 0); }
+  100% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(223, 192, 132, 0); }
+}
+
+/* Points d'intérêt */
+.qa-dot {
+  position: relative;
+  display: block;
+  width: 34px;
+  height: 34px;
+  cursor: pointer;
+}
+.qa-dot__core {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  background: rgba(23, 107, 84, 0.92);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: Georgia, serif;
+  box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.6);
+  animation: qa-dot-pulse 2.2s ease-out infinite;
+}
+.qa-dot--menu_item .qa-dot__core {
+  background: rgba(184, 138, 68, 0.95);
+}
+.qa-dot--booking_spot .qa-dot__core {
+  background: rgba(36, 75, 128, 0.95);
+}
+.qa-dot__label {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  border-radius: 9999px;
+  background: rgba(11, 14, 20, 0.82);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.qa-dot:hover .qa-dot__label {
+  opacity: 1;
+}
+@keyframes qa-dot-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.6); }
+  70% { box-shadow: 0 0 0 12px rgba(255, 255, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+
+/* ═══════════ Illustrations animées du suivi de commande ═══════════ */
+.qa-ill {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.qa-ill * {
+  transform-box: view-box;
+}
+.qa-ill-twinkle,
+.qa-ill-hop,
+.qa-ill-heart,
+.qa-ill-coin,
+.qa-ill-float,
+.qa-ill-drop {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.qa-ill-steam {
+  stroke-dasharray: 60;
+  animation: qa-ill-steam 2.4s ease-in-out infinite;
+  opacity: 0;
+}
+@keyframes qa-ill-steam {
+  0% { opacity: 0; transform: translateY(8px); stroke-dashoffset: 60; }
+  30% { opacity: 0.85; }
+  100% { opacity: 0; transform: translateY(-14px); stroke-dashoffset: 0; }
+}
+
+.qa-ill-flame {
+  animation: qa-ill-flame 0.5s ease-in-out infinite alternate;
+}
+@keyframes qa-ill-flame {
+  from { transform: scaleY(0.8) scaleX(1.05); opacity: 0.85; }
+  to { transform: scaleY(1.15) scaleX(0.92); opacity: 1; }
+}
+
+.qa-ill-toss {
+  animation: qa-ill-toss 1.6s ease-in-out infinite;
+}
+@keyframes qa-ill-toss {
+  0%, 60%, 100% { transform: rotate(0deg); }
+  70% { transform: rotate(-6deg); }
+  82% { transform: rotate(3deg); }
+}
+
+.qa-ill-hop {
+  animation: qa-ill-hop 1.6s cubic-bezier(0.3, 0, 0.4, 1) infinite;
+}
+@keyframes qa-ill-hop {
+  0%, 62%, 100% { transform: translateY(0) rotate(0deg); }
+  76% { transform: translateY(-30px) rotate(140deg); }
+  90% { transform: translateY(0) rotate(260deg); }
+}
+
+.qa-ill-cloche {
+  animation: qa-ill-cloche 3.2s ease-in-out infinite;
+}
+@keyframes qa-ill-cloche {
+  0%, 18% { transform: rotate(0deg) translateY(0); }
+  38%, 70% { transform: rotate(16deg) translateY(-30px); }
+  90%, 100% { transform: rotate(0deg) translateY(0); }
+}
+
+.qa-ill-twinkle {
+  animation: qa-ill-twinkle 1.8s ease-in-out infinite;
+}
+@keyframes qa-ill-twinkle {
+  0%, 100% { transform: scale(0.3) rotate(0deg); opacity: 0.2; }
+  50% { transform: scale(1) rotate(45deg); opacity: 1; }
+}
+
+.qa-ill-ticket {
+  animation: qa-ill-ticket 3s ease-in-out infinite;
+}
+@keyframes qa-ill-ticket {
+  0% { transform: translateY(70px); }
+  45%, 85% { transform: translateY(0); }
+  100% { transform: translateY(70px); }
+}
+
+.qa-ill-ring {
+  animation: qa-ill-ring 3s ease-in-out infinite;
+}
+@keyframes qa-ill-ring {
+  0%, 40%, 100% { transform: rotate(0deg); }
+  45% { transform: rotate(18deg); }
+  52% { transform: rotate(-16deg); }
+  59% { transform: rotate(10deg); }
+  66% { transform: rotate(-6deg); }
+}
+
+.qa-ill-blink {
+  animation: qa-ill-blink 1.2s ease-in-out infinite;
+}
+@keyframes qa-ill-blink {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+.qa-ill-float {
+  animation: qa-ill-float 3s ease-in-out infinite;
+}
+@keyframes qa-ill-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.qa-ill-coin {
+  animation: qa-ill-coin 1.8s ease-in infinite;
+  opacity: 0;
+}
+@keyframes qa-ill-coin {
+  0% { transform: translateY(-20px); opacity: 0; }
+  20% { opacity: 1; }
+  70% { transform: translateY(70px); opacity: 1; }
+  100% { transform: translateY(90px); opacity: 0; }
+}
+
+.qa-ill-heart {
+  animation: qa-ill-heart 2.7s ease-out infinite;
+  opacity: 0;
+}
+@keyframes qa-ill-heart {
+  0% { transform: translateY(10px) scale(0.5); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(-34px) scale(1.1); opacity: 0; }
+}
+
+.qa-ill-ride {
+  animation: qa-ill-ride 0.45s ease-in-out infinite alternate;
+}
+@keyframes qa-ill-ride {
+  from { transform: translateY(0); }
+  to { transform: translateY(-2.5px); }
+}
+.qa-ill-road {
+  animation: qa-ill-road 0.6s linear infinite;
+}
+@keyframes qa-ill-road {
+  from { transform: translateX(0); }
+  to { transform: translateX(-48px); }
+}
+.qa-ill-parallax {
+  animation: qa-ill-parallax 6s linear infinite;
+}
+@keyframes qa-ill-parallax {
+  from { transform: translateX(0); }
+  to { transform: translateX(-80px); }
+}
+
+.qa-ill-drop {
+  animation: qa-ill-drop 2.8s ease-out infinite;
+}
+@keyframes qa-ill-drop {
+  0% { transform: translateY(-40px); opacity: 0; }
+  25% { transform: translateY(0); opacity: 1; }
+  32% { transform: translateY(-5px); }
+  40%, 100% { transform: translateY(0); opacity: 1; }
+}
+
+.qa-ill-draw {
+  stroke-dasharray: 40;
+  animation: qa-ill-draw 2.4s ease-out infinite;
+}
+@keyframes qa-ill-draw {
+  0% { stroke-dashoffset: 40; }
+  20%, 100% { stroke-dashoffset: 0; }
+}
+
+/* Changement d'étape : l'illustration entre en douceur */
+.qa-journey-stage-enter {
+  animation: qa-journey-enter 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+@keyframes qa-journey-enter {
+  from { opacity: 0; transform: translateY(14px) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Confettis quand la commande est prête */
+.qa-confetti {
+  position: absolute;
+  top: -12px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  animation: qa-confetti 2.6s ease-in forwards;
+}
+@keyframes qa-confetti {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(520px) rotate(720deg); opacity: 0; }
+}
+
+/* Barre de progression lumineuse */
+.qa-journey-progress {
+  background: linear-gradient(90deg, #b88a44, #f0d9a2, #b88a44);
+  background-size: 200% 100%;
+  animation: qa-journey-shine 2.4s linear infinite;
+  transition: width 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes qa-journey-shine {
+  from { background-position: 200% 0; }
+  to { background-position: 0 0; }
+}
+.qa-journey-dot-current {
+  box-shadow: 0 0 0 0 rgba(217, 178, 111, 0.6);
+  animation: qa-journey-pulse 1.8s ease-out infinite;
+}
+@keyframes qa-journey-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(217, 178, 111, 0.6); }
+  70% { box-shadow: 0 0 0 12px rgba(217, 178, 111, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(217, 178, 111, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qa-ill *,
+  .qa-journey-stage-enter,
+  .qa-confetti,
+  .qa-journey-progress,
+  .qa-journey-dot-current {
+    animation: none !important;
+  }
+  .qa-ill-steam,
+  .qa-ill-coin,
+  .qa-ill-heart {
+    opacity: 0.8;
+  }
+}
+
+/* ───── Carte du menu : micro-animations ───── */
+.qa-qty-pop {
+  animation: qa-qty-pop 0.35s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes qa-qty-pop {
+  0% { transform: scale(0.6); }
+  100% { transform: scale(1); }
+}
+.qa-stepper-in {
+  animation: qa-stepper-in 0.28s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes qa-stepper-in {
+  from { transform: scale(0.85); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.qa-cart-bump {
+  animation: qa-cart-bump 0.5s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes qa-cart-bump {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22) rotate(-6deg); }
+  70% { transform: scale(0.95) rotate(3deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+.qa-sheet-backdrop {
+  animation: qa-fade-in 0.25s ease-out;
+}
+.qa-sheet-panel {
+  animation: qa-sheet-up 0.38s cubic-bezier(.2,.9,.3,1.05);
+}
+@keyframes qa-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes qa-sheet-up {
+  from { transform: translateY(40px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.qa-mobile-cart-in {
+  animation: qa-sheet-up 0.4s cubic-bezier(.2,.9,.3,1.05);
+}
+.qa-scrollbar-none {
+  scrollbar-width: none;
+}
+.qa-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .qa-qty-pop,
+  .qa-stepper-in,
+  .qa-cart-bump,
+  .qa-sheet-backdrop,
+  .qa-sheet-panel,
+  .qa-mobile-cart-in {
+    animation: none;
+  }
+}
+
+/* Couverture du menu : léger zoom lent façon « Ken Burns » */
+.qa-cover-zoom {
+  animation: qa-cover-zoom 18s ease-in-out infinite alternate;
+  transform-origin: 60% 50%;
+}
+@keyframes qa-cover-zoom {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qa-cover-zoom { animation: none; }
+}
+
+/* ───── Écran cuisine : tickets ───── */
+.qa-ticket {
+  filter: drop-shadow(0 10px 18px rgba(20, 24, 31, 0.12));
+}
+.qa-ticket-paper {
+  border-radius: 0.75rem;
+  /* bord inférieur dentelé façon ticket imprimé */
+  -webkit-mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 8px) no-repeat,
+    radial-gradient(circle 6px at 8px 100%, transparent 98%, #000) bottom / 16px 8px repeat-x;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 8px) no-repeat,
+    radial-gradient(circle 6px at 8px 100%, transparent 98%, #000) bottom / 16px 8px repeat-x;
+  padding-bottom: 8px;
+  background: linear-gradient(#fff, #fff) bottom / 100% 8px no-repeat;
+}
+.qa-ticket-perf {
+  border-top: 2px dashed #e7dfd1;
+}
+.qa-ticket-enter {
+  animation: qa-ticket-enter 0.45s cubic-bezier(.2,.9,.3,1.1);
+}
+@keyframes qa-ticket-enter {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+/* Nouveau ticket : il « sort de l'imprimante » */
+.qa-ticket-print {
+  animation: qa-ticket-print 0.9s cubic-bezier(.2,.9,.25,1);
+}
+@keyframes qa-ticket-print {
+  0% { clip-path: inset(0 0 100% 0); transform: translateY(-12px); }
+  70% { clip-path: inset(0 0 0 0); transform: translateY(2px); }
+  100% { clip-path: inset(0 0 0 0); transform: none; }
+}
+.qa-ticket-ready {
+  filter: drop-shadow(0 0 0 rgba(47, 158, 122, 0)) drop-shadow(0 10px 22px rgba(23, 107, 84, 0.28));
+}
+.qa-ticket-late {
+  filter: drop-shadow(0 10px 22px rgba(220, 38, 38, 0.25));
+}
+.qa-kitchen-toast {
+  animation: qa-kitchen-toast 4.2s ease-in-out forwards;
+}
+@keyframes qa-kitchen-toast {
+  0% { opacity: 0; transform: translate(-50%, -24px); }
+  10%, 85% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -12px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qa-ticket-enter,
+  .qa-ticket-print,
+  .qa-kitchen-toast {
+    animation: none;
+  }
+}
+
+/* Aperçu 360° : la vignette équirectangulaire défile lentement, comme un regard circulaire */
+.qa-pan-360 {
+  object-position: 0% 50%;
+  animation: qa-pan-360 28s ease-in-out infinite alternate;
+}
+@keyframes qa-pan-360 {
+  from { object-position: 0% 50%; }
+  to { object-position: 100% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qa-pan-360 { animation: none; object-position: 50% 50%; }
+}

@@ -3,9 +3,9 @@ import { notFound } from 'next/navigation';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import {
-  PublicDeliveryTrackerClient,
-  type SerializedLiveDeliveryReceipt,
-} from '@/components/delivery/PublicDeliveryTrackerClient';
+  OrderJourney,
+  type SerializedTrackedOrder,
+} from '@/components/orders/OrderJourney';
 import { getPublicOrderByTrackingToken } from '@/db/repositories/orders';
 import { getDictionary } from '@/i18n';
 import { getServerSession } from '@/lib/auth/session';
@@ -19,7 +19,14 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default async function PublicDeliveryTrackingPage({
+const iso = (value: Date | null | undefined): string | null =>
+  value ? value.toISOString() : null;
+
+/**
+ * Suivi public d'une commande (sur place, à emporter ou livraison),
+ * accessible avec le jeton secret remis au client à la commande.
+ */
+export default async function PublicOrderTrackingPage({
   params,
   searchParams,
 }: {
@@ -27,9 +34,7 @@ export default async function PublicDeliveryTrackingPage({
   searchParams: Promise<{ token?: string }>;
 }) {
   const { slug, orderId } = await params;
-  const resolvedSearchParams = await searchParams;
-  const token = resolvedSearchParams.token?.trim() ?? '';
-
+  const token = (await searchParams).token?.trim() ?? '';
   if (!token) {
     notFound();
   }
@@ -38,14 +43,13 @@ export default async function PublicDeliveryTrackingPage({
     getPublicOrderByTrackingToken(slug, orderId, token),
     getServerSession(),
   ]);
-
-  if (!order || !order.delivery) {
+  if (!order) {
     notFound();
   }
 
   const dict = getDictionary('fr');
 
-  const serialized: SerializedLiveDeliveryReceipt = {
+  const serialized: SerializedTrackedOrder = {
     id: order.id,
     establishmentId: order.establishmentId,
     establishmentSlug: order.establishmentSlug,
@@ -58,45 +62,38 @@ export default async function PublicDeliveryTrackingPage({
     deliveryFeeMinor: order.deliveryFeeMinor,
     totalMinor: order.totalMinor,
     currency: order.currency,
-    confirmedAt: order.confirmedAt ? order.confirmedAt.toISOString() : null,
-    readyAt: order.readyAt ? order.readyAt.toISOString() : null,
-    servedAt: order.servedAt ? order.servedAt.toISOString() : null,
+    confirmedAt: iso(order.confirmedAt),
+    readyAt: iso(order.readyAt),
+    servedAt: iso(order.servedAt),
     createdAt: order.createdAt.toISOString(),
     items: order.items,
     trackingToken: order.trackingToken,
     payment: order.payment,
-    delivery: {
-      ...order.delivery,
-      locationUpdatedAt: order.delivery.locationUpdatedAt
-        ? order.delivery.locationUpdatedAt.toISOString()
-        : null,
-      assignedAt: order.delivery.assignedAt
-        ? order.delivery.assignedAt.toISOString()
-        : null,
-      acceptedAt: order.delivery.acceptedAt
-        ? order.delivery.acceptedAt.toISOString()
-        : null,
-      pickedUpAt: order.delivery.pickedUpAt
-        ? order.delivery.pickedUpAt.toISOString()
-        : null,
-      deliveredAt: order.delivery.deliveredAt
-        ? order.delivery.deliveredAt.toISOString()
-        : null,
-    },
+    delivery: order.delivery
+      ? {
+          id: order.delivery.id,
+          zoneId: order.delivery.zoneId,
+          zoneName: order.delivery.zoneName,
+          status: order.delivery.status,
+          deliveryAddress: order.delivery.deliveryAddress,
+          deliveryLandmarks: order.delivery.deliveryLandmarks,
+          feeMinor: order.delivery.feeMinor,
+          estimatedMinutes: order.delivery.estimatedMinutes,
+          deliveryOtpCode: order.delivery.deliveryOtpCode,
+          driverName: order.delivery.driverName,
+          deliveredAt: iso(order.delivery.deliveredAt),
+          pickedUpAt: iso(order.delivery.pickedUpAt),
+        }
+      : null,
   };
 
   return (
     <div className="min-h-screen bg-[#f7f3ec] text-[#12161f]">
       <SiteHeader session={session} />
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <PublicDeliveryTrackerClient
-          initialOrder={serialized}
-          labels={dict.publicTracking}
-          deliveryStatusLabels={dict.publicMenu.deliveryStatusLabels}
-        />
+      <main className="px-4 py-8 sm:px-6">
+        <OrderJourney initialOrder={serialized} labels={dict.orderJourney} />
       </main>
       <SiteFooter />
     </div>
   );
 }
-

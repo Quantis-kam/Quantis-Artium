@@ -3,9 +3,12 @@ import { withPublicReadContext } from '@/db/context';
 import {
   bookableResources,
   establishments,
+  menuItems,
   orderItems,
   orders,
   reservations,
+  scenes,
+  tours,
 } from '@/db/schema';
 import type {
   CurrencyCode,
@@ -15,6 +18,7 @@ import type {
   ServiceMode,
 } from '@/db/schema/enums';
 import { signOrderTrackingToken } from '@/lib/orders/tracking';
+import { getStorageAdapter } from '@/lib/storage';
 
 export interface ClientEstablishmentReservationHint {
   reservationId: string;
@@ -49,6 +53,21 @@ export interface ClientReservationSummaryItem {
   status: ReservationStatus;
   depositMinor: number;
   currency: CurrencyCode;
+  establishmentCoverUrl: string | null;
+  /** Scène 360° où se trouve la table / chambre réservée (si publiée). */
+  scene: {
+    id: string;
+    title: string;
+    thumbnailUrl: string | null;
+    tourQrSlug: string;
+  } | null;
+}
+
+export interface ClientOrderLine {
+  itemName: string;
+  quantity: number;
+  menuItemId: string | null;
+  imageUrl: string | null;
 }
 
 export interface ClientOrderSummaryItem {
@@ -66,6 +85,8 @@ export interface ClientOrderSummaryItem {
   itemsCount: number;
   itemsSummary: string;
   trackingToken: string;
+  lines: ClientOrderLine[];
+  establishmentCoverUrl: string | null;
 }
 
 export interface ClientConciergeOverview {
@@ -201,8 +222,10 @@ export async function getClientConciergeOverview(
           establishmentSlug: establishments.slug,
           establishmentName: establishments.name,
           establishmentCity: establishments.city,
+          establishmentCoverKey: establishments.coverImageKey,
           resourceCode: bookableResources.code,
           resourceName: bookableResources.name,
+          resourceSceneId: bookableResources.sceneId,
         })
         .from(reservations)
         .innerJoin(
@@ -224,6 +247,7 @@ export async function getClientConciergeOverview(
           order: orders,
           establishmentSlug: establishments.slug,
           establishmentName: establishments.name,
+          establishmentCoverKey: establishments.coverImageKey,
         })
         .from(orders)
         .innerJoin(establishments, eq(establishments.id, orders.establishmentId))
@@ -233,10 +257,10 @@ export async function getClientConciergeOverview(
     ]);
 
     const orderIds = orderRows.map((r) => r.order.id);
-    const itemsByOrderId = new Map<
-      string,
-      Array<{ itemName: string; quantity: number }>
-    >();
+    const storage = getStorageAdapter();
+    const mediaUrl = (key: string | null | undefined) =>
+      key ? storage.getMediaUrl(key) : null;
+    const itemsByOrderId = new Map<string, ClientOrderLine[]>();
 
     if (orderIds.length > 0) {
       const itemRows = await tx
@@ -244,14 +268,58 @@ export async function getClientConciergeOverview(
           orderId: orderItems.orderId,
           itemName: orderItems.itemName,
           quantity: orderItems.quantity,
+          menuItemId: orderItems.menuItemId,
+          imageKey: menuItems.imageKey,
         })
         .from(orderItems)
+        .leftJoin(menuItems, eq(menuItems.id, orderItems.menuItemId))
         .where(inArray(orderItems.orderId, orderIds));
 
       for (const item of itemRows) {
         const list = itemsByOrderId.get(item.orderId) ?? [];
-        list.push({ itemName: item.itemName, quantity: item.quantity });
+        list.push({
+          itemName: item.itemName,
+          quantity: item.quantity,
+          menuItemId: item.menuItemId,
+          imageUrl: mediaUrl(item.imageKey),
+        });
         itemsByOrderId.set(item.orderId, list);
+      }
+    }
+
+    // Scènes 360° publiées des tables / chambres réservées
+    const sceneIds = [
+      ...new Set(
+        rsvRows
+          .map((r) => r.resourceSceneId)
+          .filter((v): v is string => Boolean(v))
+      ),
+    ];
+    const sceneById = new Map<
+      string,
+      { id: string; title: string; thumbnailUrl: string | null; tourQrSlug: string }
+    >();
+    if (sceneIds.length > 0) {
+      const sceneRows = await tx
+        .select({
+          id: scenes.id,
+          title: scenes.title,
+          thumbnailKey: scenes.thumbnailKey,
+          qrCodeSlug: tours.qrCodeSlug,
+          isPublished: tours.isPublished,
+        })
+        .from(scenes)
+        .innerJoin(tours, eq(tours.id, scenes.tourId))
+        .where(inArray(scenes.id, sceneIds));
+      for (const row of sceneRows) {
+        if (row.isPublished && row.qrCodeSlug) {
+          sceneById.set(row.id, {
+            id: row.id,
+            title: row.title,
+            thumbnailUrl: mediaUrl(row.thumbnailKey),
+            tourQrSlug: row.qrCodeSlug,
+          });
+        }
       }
     }
 
@@ -277,6 +345,10 @@ export async function getClientConciergeOverview(
         status: r.reservation.status,
         depositMinor: r.reservation.depositMinor,
         currency: r.reservation.currency,
+        establishmentCoverUrl: mediaUrl(r.establishmentCoverKey),
+        scene: r.resourceSceneId
+          ? (sceneById.get(r.resourceSceneId) ?? null)
+          : null,
       })),
       orders: orderRows.map((r) => {
         const lines = itemsByOrderId.get(r.order.id) ?? [];
@@ -305,6 +377,8 @@ export async function getClientConciergeOverview(
             r.order.id,
             r.order.orderNumber
           ),
+          lines,
+          establishmentCoverUrl: mediaUrl(r.establishmentCoverKey),
         };
       }),
     };

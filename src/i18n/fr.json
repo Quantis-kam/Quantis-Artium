@@ -11,9 +11,15 @@
     "loginLink": "Se connecter",
     "registerLink": "Créer un compte",
     "workspaceLink": "Mon espace",
-    "clientTrackingLink": "Mes commandes & réservations",
     "logoutButton": "Déconnexion",
-    "loggingOut": "Déconnexion..."
+    "loggingOut": "Déconnexion...",
+    "clientSpaceLink": "Mon espace",
+    "accountMenuLabel": "Menu du compte",
+    "openMenuLabel": "Ouvrir le menu",
+    "closeMenuLabel": "Fermer le menu",
+    "clientOrdersLink": "Mes commandes",
+    "clientReservationsLink": "Mes réservations",
+    "clientProfileLink": "Mes coordonnées"
   },
   "hero": {
     "title": "Architecture multi-établissements isolée dès le premier jour.",
@@ -387,7 +393,23 @@
     "infoClose": "Fermer",
     "ctaPrompt": "Vous dirigez un hôtel ou un restaurant ?",
     "ctaButton": "Demander une capture 360°",
-    "poweredBy": "Propulsé par Quantis Atrium"
+    "poweredBy": "Propulsé par Quantis Atrium",
+    "startTour": "Commencer la visite",
+    "splashHint": "Faites glisser pour regarder tout autour de vous",
+    "categoryAll": "Tout",
+    "homeButton": "Revenir à l'entrée",
+    "mapsButton": "Voir sur Google Maps",
+    "gyroButton": "Bouger le téléphone pour regarder",
+    "vrButton": "Mode casque VR",
+    "autorotateOn": "Lancer la rotation automatique",
+    "autorotateOff": "Arrêter la rotation automatique",
+    "fullscreenButton": "Plein écran",
+    "toggleStrip": "Afficher ou masquer les espaces",
+    "infoPanelOpen": "Informations sur l'établissement",
+    "bookButton": "Réserver",
+    "whatsappButton": "WhatsApp",
+    "whatsappMessage": "Bonjour, je viens de visiter {name} en 360° et j'aimerais avoir plus d'informations.",
+    "goTo": "Aller à"
   },
   "captureRequest": {
     "title": "Demander une capture 360° de votre établissement",
@@ -503,7 +525,12 @@
     },
     "tableQrLabel": "Pré-remplir une table sur le QR (optionnel)",
     "tableQrPlaceholder": "Ex. Table 04",
-    "tableQrHint": "Laissez vide pour le menu général, ou saisissez une table pour générer un QR code dédié."
+    "tableQrHint": "Laissez vide pour le menu général, ou saisissez une table pour générer un QR code dédié.",
+    "photoAdd": "Ajouter une photo",
+    "photoChange": "Changer",
+    "photoRemove": "Retirer la photo",
+    "photoUploading": "Envoi de la photo…",
+    "photoSaved": "Photo du plat enregistrée."
   },
   "publicMenu": {
     "badge": "Carte digitale & QR Code",
@@ -600,7 +627,18 @@
       "ready": "Prête à servir",
       "served": "Servie",
       "cancelled": "Annulée"
-    }
+    },
+    "followLiveCta": "Suivre ma commande en direct",
+    "chefPick": "Coup de cœur",
+    "soldOut": "Épuisé",
+    "viewDish": "Voir le plat",
+    "closeSheet": "Fermer",
+    "inCartCount": "{n} dans votre panier",
+    "addWithPrice": "Ajouter · {price}",
+    "featuredSubtitle": "Les incontournables de la maison, à goûter absolument.",
+    "dishesCount": "{n} plats",
+    "viewCart": "Voir le panier",
+    "dishesCountOne": "1 plat"
   },
   "kitchenWorkspace": {
     "cardTitle": "Écran cuisine & commandes en direct",
@@ -657,7 +695,22 @@
       "ready": "Prête",
       "served": "Servie",
       "cancelled": "Annulée"
-    }
+    },
+    "fullscreenButton": "Plein écran",
+    "exitFullscreenButton": "Quitter le plein écran",
+    "lateBadge": "En retard",
+    "targetLabel": "Objectif {n} min",
+    "minutesShort": "{n} min",
+    "newOrderToast": "Nouvelle commande {order}",
+    "newOrderToastHint": "Le ticket vient d’arriver dans « Nouvelles commandes ».",
+    "readyCallout": "À envoyer",
+    "actionMarkPickedUp": "Remise au client",
+    "actionHandToDriver": "Remise au livreur",
+    "emptyConfirmed": "Calme plat… les prochaines commandes arriveront ici.",
+    "emptyPreparing": "Aucun plat sur le feu pour l’instant.",
+    "emptyReady": "Rien en attente de service.",
+    "itemsCountOne": "1 article",
+    "itemsCount": "{n} articles"
   },
   "reservationsWorkspace": {
     "cardTitle": "Réservations de tables, chambres & planning",
@@ -1897,6 +1950,162 @@
     "colPartnersWorkspace": "Tableau de bord",
     "colSecurityTitle": "Sécurité & Architecture",
     "securityNote": "Sécurité : aucun numéro de carte bancaire, mot de passe en clair ou jeton brut n'est stocké en base.",
-    "i18nNote": "Interface 100 % isolée dans src/i18n/fr.json."
+    "i18nNote": "Interface 100 % isolée dans src/i18n/fr.json.",
+    "colDiscoverCredits": "Crédits photos"
+  },
+  "orderJourney": {
+    "liveBadge": "Suivi en direct",
+    "orderPrefix": "Commande",
+    "orderedAt": "Commandée à {time}",
+    "elapsedJustNow": "à l'instant",
+    "elapsedMinutes": "il y a {n} min",
+    "modeDineIn": "Sur place",
+    "modeTakeaway": "À emporter",
+    "modeDelivery": "Livraison",
+    "tablePrefix": "Table",
+    "stepReceived": "Reçue",
+    "stepPreparing": "En cuisine",
+    "stepReady": "Prête",
+    "stepServed": "Servie",
+    "stepPickedUp": "Récupérée",
+    "stepEnRoute": "En route",
+    "stepDelivered": "Livrée",
+    "stages": {
+      "payment": {
+        "title": "En attente de votre paiement",
+        "subtitle": "Dès que le paiement Mobile Money est confirmé, votre commande part en cuisine."
+      },
+      "received": {
+        "title": "Commande bien reçue !",
+        "subtitle": "Le ticket vient de sortir en cuisine. Le chef s'en occupe dans un instant."
+      },
+      "preparing": {
+        "title": "Ça mijote en cuisine",
+        "subtitle": "Votre plat est en cours de préparation."
+      },
+      "readyDineIn": {
+        "title": "Votre plat est prêt !",
+        "subtitle": "Il arrive à votre table dans quelques secondes."
+      },
+      "readyTakeaway": {
+        "title": "C'est prêt, venez le chercher !",
+        "subtitle": "Présentez votre numéro de commande au comptoir."
+      },
+      "readyDelivery": {
+        "title": "Prête, le livreur arrive",
+        "subtitle": "Votre commande est emballée et attend son livreur."
+      },
+      "served": {
+        "title": "Bon appétit !",
+        "subtitle": "Merci pour votre commande. Régalez-vous !"
+      },
+      "pickedUp": {
+        "title": "Commande récupérée",
+        "subtitle": "Merci et bonne dégustation !"
+      },
+      "enRoute": {
+        "title": "Votre livreur est en route",
+        "subtitle": "Préparez le code secret pour la remise."
+      },
+      "delivered": {
+        "title": "Livrée, bon appétit !",
+        "subtitle": "Merci d'avoir commandé chez nous."
+      },
+      "cancelled": {
+        "title": "Commande annulée",
+        "subtitle": "Cette commande a été annulée. Contactez l'établissement si besoin."
+      }
+    },
+    "preparingTips": [
+      "Le chef sélectionne les meilleurs ingrédients…",
+      "Ça grésille dans la poêle…",
+      "Assaisonnement en cours, juste comme il faut…",
+      "Le dressage de l'assiette commence…",
+      "Dernière touche avant de servir…"
+    ],
+    "notifyButton": "Me prévenir quand c'est prêt",
+    "notifyEnabled": "Vous serez prévenu dès que c'est prêt",
+    "notificationTitle": "Votre commande est prête !",
+    "notificationBody": "{order} chez {name} vous attend.",
+    "tabTitleReady": "🔔 Prête ! · {order}",
+    "itemsTitle": "Votre commande",
+    "totalLabel": "Total",
+    "deliveryFeeLabel": "Frais de livraison",
+    "paymentPaid": "Payée",
+    "paymentPending": "Paiement en attente",
+    "paymentOnSite": "À régler sur place",
+    "payNowButton": "Payer maintenant",
+    "driverTitle": "Votre livreur",
+    "driverUnassigned": "Recherche d'un livreur…",
+    "addressTitle": "Adresse de livraison",
+    "etaLabel": "Délai estimé : {n} min",
+    "otpTitle": "Code secret de remise",
+    "otpHint": "Donnez ces chiffres au livreur à la remise.",
+    "backToMenu": "Retour à la carte",
+    "newOrderButton": "Commander autre chose",
+    "liveConnected": "Mises à jour en direct",
+    "livePolling": "Actualisation automatique",
+    "refreshButton": "Actualiser"
+  },
+  "photoCredits": {
+    "pageTitle": "Crédits photos",
+    "intro": "Les établissements « Atrium Lodge » et « Atrium Grill » sont fictifs : ils servent à présenter Quantis Atrium. Leurs photos de plats sont publiées sur Wikimedia Commons sous licence libre, par des photographes burkinabè. Les panoramas 360° de la visite viennent de Poly Haven (domaine public, CC0).",
+    "changesNote": "Les photos sous licence CC BY-SA 4.0 ont été recadrées et redimensionnées ; ces versions modifiées restent sous la même licence.",
+    "columnPhoto": "Photo",
+    "columnUsedFor": "Utilisée pour",
+    "columnAuthor": "Auteur",
+    "columnLicense": "Licence",
+    "panoramasTitle": "Panoramas 360° de la visite Atrium Lodge",
+    "panoramasNote": "Panoramas HDRI de Poly Haven, publiés dans le domaine public (CC0).",
+    "viewSource": "Voir la source"
+  },
+  "clientHome": {
+    "greetingMorning": "Bonjour",
+    "greetingAfternoon": "Bon après-midi",
+    "greetingEvening": "Bonsoir",
+    "heroSubtitleActive": "Votre commande avance : suivez chaque étape en direct.",
+    "heroSubtitleUpcoming": "Votre prochaine sortie se prépare. Jetez un œil à votre table en 360°.",
+    "heroSubtitleIdle": "Où allez-vous manger ou dormir aujourd’hui ? Visitez les lieux en 360° avant d’y aller.",
+    "liveOrderEyebrow": "Commande en cours",
+    "trackLiveCta": "Suivre en direct",
+    "upcomingEyebrow": "Votre prochaine réservation",
+    "tableWaitingTitle": "Votre table vous attend",
+    "roomWaitingTitle": "Votre chambre vous attend",
+    "view360TableCta": "Voir ma table en 360°",
+    "view360RoomCta": "Voir ma chambre en 360°",
+    "view360Badge": "360°",
+    "view360Hint": "Entrez dans la salle et repérez votre place avant d’arriver.",
+    "whenToday": "aujourd’hui",
+    "whenTomorrow": "demain",
+    "whenInDays": "dans {n} jours",
+    "whenInHours": "dans {n} h",
+    "whenNow": "maintenant",
+    "preorderCta": "Pré-commander mes plats",
+    "directionsCta": "Itinéraire",
+    "reservationCodeLabel": "Code",
+    "guestsLabel": "{n} pers.",
+    "ordersTitle": "Mes commandes",
+    "ordersEmptyTitle": "Pas encore de commande",
+    "ordersEmptyHint": "Ouvrez une carte, choisissez vos plats et commandez depuis votre table, à emporter ou en livraison.",
+    "reorderCta": "Recommander",
+    "viewTrackingCta": "Voir le suivi",
+    "itemsMore": "+{n}",
+    "reservationsTitle": "Mes réservations",
+    "reservationsEmptyTitle": "Aucune réservation",
+    "reservationsEmptyHint": "Visitez un lieu en 360°, choisissez votre table ou votre chambre et réservez en quelques secondes.",
+    "pastBadge": "Passée",
+    "discoverTitle": "Lieux à découvrir",
+    "discoverSubtitle": "Entrez dans chaque lieu en 360° avant d’y aller.",
+    "discoverTourCta": "Visite 360°",
+    "discoverMenuCta": "La carte",
+    "discoverBookCta": "Réserver",
+    "seeAllCta": "Tout voir",
+    "profileTitle": "Mes coordonnées",
+    "profileHint": "Elles remplissent automatiquement vos commandes et réservations.",
+    "tabHome": "Accueil",
+    "tabOrders": "Commandes",
+    "tabReservations": "Réservations",
+    "tabProfile": "Profil",
+    "liveUpdating": "Mis à jour en direct"
   }
 }

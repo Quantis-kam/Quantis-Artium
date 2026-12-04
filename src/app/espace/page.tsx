@@ -20,7 +20,6 @@ import { ReservationsWorkspaceCard } from '@/components/reservations/Reservation
 import { ReviewsWorkspaceCard } from '@/components/reviews/ReviewsWorkspaceCard';
 import { SpatialWorkspaceCard } from '@/components/spatial/SpatialWorkspaceCard';
 import { ToursOverviewPanel } from '@/components/tours/ToursOverviewPanel';
-import { ClientConciergeServerView } from '@/components/workspace/ClientConciergeServerView';
 import { TeamMembersPanel } from '@/components/workspace/TeamMembersPanel';
 import { getEstablishmentAnalytics } from '@/db/repositories/analytics';
 import {
@@ -28,6 +27,11 @@ import {
   updateUserOwnProfile,
 } from '@/db/repositories/auth';
 import { getClientConciergeOverview } from '@/db/repositories/client-concierge';
+import { searchPublicEstablishments } from '@/db/repositories/directory';
+import {
+  ClientHome,
+  type ClientDiscoverPlace,
+} from '@/components/client/ClientHome';
 import { countEstablishmentDeliverySummary } from '@/db/repositories/delivery';
 import { countEstablishmentLoyaltySummary } from '@/db/repositories/loyalty';
 import { countEstablishmentNotifications } from '@/db/repositories/notifications';
@@ -81,9 +85,10 @@ export default async function EspacePage({
   const active = session.activeMembership;
 
   if (!active || active.role === 'client') {
-    const [clientOverview, resolvedParams] = await Promise.all([
+    const [clientOverview, resolvedParams, directory] = await Promise.all([
       getClientConciergeOverview(session.user.id),
       searchParams ? searchParams : Promise.resolve({ profile: undefined }),
+      searchPublicEstablishments(),
     ]);
     const profileStatus =
       resolvedParams.profile === 'saved'
@@ -92,26 +97,44 @@ export default async function EspacePage({
           ? 'error'
           : null;
 
+    const discover: ClientDiscoverPlace[] = directory.establishments
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.coverImageUrl)) - Number(Boolean(a.coverImageUrl)) ||
+          Number(Boolean(b.primaryTour)) - Number(Boolean(a.primaryTour))
+      )
+      .slice(0, 8)
+      .map((est) => ({
+        id: est.id,
+        slug: est.slug,
+        name: est.name,
+        city: est.city,
+        country: est.country,
+        tagline: est.tagline,
+        coverImageUrl: est.coverImageUrl,
+        tourQrSlug: est.primaryTour?.qrCodeSlug ?? null,
+        hasMenu: est.hasMenu,
+        hasBooking: est.hasBookableResources,
+      }));
+
     return (
-      <ClientConciergeServerView
+      <ClientHome
         user={{
           fullName: session.user.fullName,
           email: session.user.email,
           phone: session.user.phone,
         }}
         overview={clientOverview}
+        discover={discover}
         profileStatus={profileStatus}
         saveProfileAction={saveClientProfileAction}
-        labels={dict.clientConcierge}
-        reservationKindLabels={dict.publicBooking.kindLabels}
-        reservationStatusLabels={dict.publicBooking.statusLabels}
+        labels={dict.clientHome}
+        conciergeLabels={dict.clientConcierge}
+        journeyLabels={dict.orderJourney}
         orderStatusLabels={dict.publicMenu.statusLabels}
-        serviceModeLabels={{
-          dine_in: dict.publicMenu.trackingModeDineIn,
-          takeaway: dict.publicMenu.trackingModeTakeaway,
-          delivery: dict.publicMenu.trackingModeDelivery,
-        }}
-        persSuffix={dict.publicBooking.persSuffix}
+        reservationStatusLabels={dict.publicBooking.statusLabels}
+        reservationKindLabels={dict.publicBooking.kindLabels}
       />
     );
   }

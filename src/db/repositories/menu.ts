@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   withEstablishmentContext,
@@ -19,6 +20,8 @@ import type { CurrencyCode, EstablishmentType } from '@/db/schema/enums';
 import { hasPermission } from '@/lib/auth/permissions';
 import type { AuthenticatedSession } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors';
+import { processMenuItemImage } from '@/lib/media/menu-image-processor';
+import { getStorageAdapter, type StorageAdapter } from '@/lib/storage';
 import type {
   CreateMenuCategoryInput,
   CreateMenuItemInput,
@@ -46,6 +49,8 @@ export interface MenuItemView {
   priceMinor: number;
   currency: CurrencyCode;
   imageKey: string | null;
+  /** URL servie de la photo du plat (null : illustration par défaut). */
+  imageUrl: string | null;
   prepTimeMinutes: number | null;
   isAvailable: boolean;
   isFeatured: boolean;
@@ -78,6 +83,7 @@ export interface PublicMenuView {
     country: string;
     description: string | null;
     tagline: string | null;
+    coverImageUrl: string | null;
   };
   publishedTourQrSlug: string | null;
   categories: MenuCategoryView[];
@@ -110,6 +116,7 @@ function mapItemRow(row: typeof menuItems.$inferSelect): MenuItemView {
     priceMinor: row.priceMinor,
     currency: row.currency,
     imageKey: row.imageKey,
+    imageUrl: row.imageKey ? getStorageAdapter().getMediaUrl(row.imageKey) : null,
     prepTimeMinutes: row.prepTimeMinutes,
     isAvailable: row.isAvailable,
     isFeatured: row.isFeatured,
@@ -515,6 +522,131 @@ export async function deleteMenuItem(
   );
 }
 
+/**
+ * Remplace (ou ajoute) la photo d'un plat. L'ancien fichier est supprimé
+ * après la mise à jour réussie de la base.
+ */
+export async function setMenuItemImage(
+  establishmentId: string,
+  actorUserId: string,
+  itemId: string,
+  fileBuffer: Buffer,
+  storage: StorageAdapter = getStorageAdapter()
+): Promise<MenuItemView> {
+  const processed = await processMenuItemImage(fileBuffer);
+  const newKey = `${establishmentId}/menu/${itemId}/${crypto.randomUUID()}.webp`;
+  await storage.putObject({
+    key: newKey,
+    body: processed,
+    contentType: 'image/webp',
+    cacheControl: 'public, max-age=31536000, immutable',
+  });
+
+  let previousKey: string | null = null;
+  try {
+    const item = await withEstablishmentContext(
+      establishmentId,
+      async (tx) => {
+        const [current] = await tx
+          .select({ imageKey: menuItems.imageKey })
+          .from(menuItems)
+          .where(
+            and(
+              eq(menuItems.id, itemId),
+              eq(menuItems.establishmentId, establishmentId)
+            )
+          )
+          .limit(1);
+        if (!current) {
+          throw new AppError(404, 'NOT_FOUND', 'Article du menu introuvable.');
+        }
+        previousKey = current.imageKey;
+
+        const [updated] = await tx
+          .update(menuItems)
+          .set({ imageKey: newKey })
+          .where(
+            and(
+              eq(menuItems.id, itemId),
+              eq(menuItems.establishmentId, establishmentId)
+            )
+          )
+          .returning();
+
+        await tx.insert(auditLogs).values({
+          establishmentId,
+          actorUserId,
+          action: 'menu.item_image_updated',
+          targetType: 'menu_item',
+          targetId: itemId,
+          metadataJson: { name: updated!.name },
+        });
+        return mapItemRow(updated!);
+      },
+      { userId: actorUserId }
+    );
+    if (previousKey) {
+      await storage.deleteObject(previousKey).catch(() => undefined);
+    }
+    return item;
+  } catch (error) {
+    await storage.deleteObject(newKey).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function removeMenuItemImage(
+  establishmentId: string,
+  actorUserId: string,
+  itemId: string,
+  storage: StorageAdapter = getStorageAdapter()
+): Promise<MenuItemView> {
+  let previousKey: string | null = null;
+  const item = await withEstablishmentContext(
+    establishmentId,
+    async (tx) => {
+      const [current] = await tx
+        .select({ imageKey: menuItems.imageKey })
+        .from(menuItems)
+        .where(
+          and(
+            eq(menuItems.id, itemId),
+            eq(menuItems.establishmentId, establishmentId)
+          )
+        )
+        .limit(1);
+      if (!current) {
+        throw new AppError(404, 'NOT_FOUND', 'Article du menu introuvable.');
+      }
+      previousKey = current.imageKey;
+      const [updated] = await tx
+        .update(menuItems)
+        .set({ imageKey: null })
+        .where(
+          and(
+            eq(menuItems.id, itemId),
+            eq(menuItems.establishmentId, establishmentId)
+          )
+        )
+        .returning();
+      await tx.insert(auditLogs).values({
+        establishmentId,
+        actorUserId,
+        action: 'menu.item_image_removed',
+        targetType: 'menu_item',
+        targetId: itemId,
+        metadataJson: { name: updated!.name },
+      });
+      return mapItemRow(updated!);
+    },
+    { userId: actorUserId }
+  );
+  if (previousKey) {
+    await storage.deleteObject(previousKey).catch(() => undefined);
+  }
+  return item;
+}
+
 export async function getPublicMenuByEstablishmentSlug(
   slug: string
 ): Promise<PublicMenuView | null> {
@@ -534,6 +666,7 @@ export async function getPublicMenuByEstablishmentSlug(
         country: establishments.country,
         description: establishments.description,
         brandingJson: establishments.brandingJson,
+        coverImageKey: establishments.coverImageKey,
       })
       .from(establishments)
       .where(
@@ -606,6 +739,9 @@ export async function getPublicMenuByEstablishmentSlug(
         country: est.country,
         description: est.description,
         tagline: est.brandingJson?.tagline ?? null,
+        coverImageUrl: est.coverImageKey
+          ? getStorageAdapter().getMediaUrl(est.coverImageKey)
+          : null,
       },
       publishedTourQrSlug: publishedTours[0]?.qrCodeSlug ?? null,
       categories: categoryRows.map(mapCategoryRow),

@@ -57,6 +57,14 @@ export function SiteFooter() {
                   {dict.footer.colDiscoverCapture}
                 </Link>
               </li>
+              <li>
+                <Link
+                  href="/credits-photos"
+                  className="transition hover:text-white"
+                >
+                  {dict.footer.colDiscoverCredits}
+                </Link>
+              </li>
             </ul>
           </div>
 

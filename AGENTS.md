@@ -59,6 +59,7 @@ Ne passe jamais à l'étape ou au module suivant sans validation explicite de l'
 - `npm run db:seed` : insère les établissements et données de démonstration.
 - `npm run typecheck` : vérifie les types TypeScript (`tsc --noEmit`).
 - `npm run lint` : exécute ESLint.
-- `npm run test` : lance la suite de tests Vitest (unitaires + intégration PostgreSQL).
+- `npm run test` : lance la suite Vitest (unitaires + intégration) sur une base PostgreSQL **de test dédiée** (port `54323`, créée, migrée et remplie automatiquement), jamais sur la base de développement.
+- `npm run db:seed:showcase` : ajoute à la base de développement la démo commerciale « Atrium Lodge » (visite 360° à photos réelles, `/visite/atrium-lodge`).
 - `npm run dev` : démarre le serveur Next.js en développement.
 

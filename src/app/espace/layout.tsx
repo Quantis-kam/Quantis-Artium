@@ -1,5 +1,7 @@
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { SiteFooter } from '@/components/SiteFooter';
+import { SiteHeader } from '@/components/SiteHeader';
 import {
   WorkspaceShell,
   type WorkspaceNavGroup,
@@ -30,6 +32,17 @@ export default async function WorkspaceLayout({
   );
 
   const isPartnerWorkspace = Boolean(active && active.role !== 'client');
+
+  // Espace client : mise en page grand public (pas de cockpit d'administration)
+  if (!isPartnerWorkspace) {
+    return (
+      <div className="min-h-screen bg-[#f7f3ec] text-[#12161f]">
+        <SiteHeader session={session} />
+        <main>{children}</main>
+        <SiteFooter />
+      </div>
+    );
+  }
 
   const navGroups: WorkspaceNavGroup[] = isPartnerWorkspace && active
     ? [

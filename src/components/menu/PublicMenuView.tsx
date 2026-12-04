@@ -3,7 +3,6 @@
 import {
   CalendarCheck2,
   CheckCircle2,
-  Clock,
   Compass,
   MapPin,
   Minus,
@@ -41,7 +40,16 @@ import {
   saveStoredGuestPreferences,
 } from '@/lib/guest-prefs';
 import { formatMoney } from '@/lib/money';
-import { getPublicBookingPath, getPublicTourPath } from '@/lib/qr';
+import {
+  getPublicBookingPath,
+  getPublicOrderTrackingPath,
+  getPublicTourPath,
+} from '@/lib/qr';
+import { computeJourney } from '../orders/OrderJourney';
+import { DishDetailSheet } from './DishDetailSheet';
+import { flyToCart } from './fly-to-cart';
+import { MenuDishCard } from './MenuDishCard';
+import { OrderStageIllustration } from '../orders/OrderStageIllustrations';
 import type { GuestSessionIdentity } from '../reservations/PublicBookingView';
 import type {
   SerializedMenuCategory,
@@ -57,6 +65,7 @@ interface PublicEstablishmentInfo {
   country: string;
   description: string | null;
   tagline: string | null;
+  coverImageUrl?: string | null;
 }
 
 interface CartEntry {
@@ -150,6 +159,7 @@ interface PublicMenuViewProps {
   items: SerializedMenuItem[];
   deliveryZones?: SerializedPublicDeliveryZone[];
   labels: Dictionary['publicMenu'];
+  journeyLabels: Dictionary['orderJourney'];
 }
 
 function getOrderStatusBadgeClasses(status: OrderStatus): string {
@@ -181,8 +191,16 @@ export function PublicMenuView({
   items,
   deliveryZones = [],
   labels,
+  journeyLabels,
 }: PublicMenuViewProps) {
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const headerRef = useRef<HTMLElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
+  const [headerHeight, setHeaderHeight] = useState(64);
+  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(
+    () => categories[0]?.id ?? null
+  );
+  const [detailItemId, setDetailItemId] = useState<string | null>(null);
+  const [cartBump, setCartBump] = useState(0);
   const [cart, setCart] = useState<CartEntry[]>([]);
   const [showQrShare, setShowQrShare] = useState(false);
 
@@ -224,7 +242,8 @@ export function PublicMenuView({
     useState<SerializedPublicOrderReceipt | null>(null);
   const [refreshingTrack, setRefreshingTrack] = useState(false);
 
-  const hydratedRef = useRef(false);
+  // Le panier n'est sauvegardé qu'après sa restauration (sinon un panier vide l'écraserait)
+  const [cartHydrated, setCartHydrated] = useState(false);
   const cartStorageKey = `quantis_cart_${establishment.id}`;
   const trackingStorageKey = `quantis_tracked_order_${establishment.id}`;
 
@@ -327,7 +346,7 @@ export function PublicMenuView({
     } catch {
       // Ignorer erreur stockage navigateur
     } finally {
-      hydratedRef.current = true;
+      setCartHydrated(true);
     }
   }, [
     cartStorageKey,
@@ -340,7 +359,7 @@ export function PublicMenuView({
   ]);
 
   useEffect(() => {
-    if (!hydratedRef.current) {
+    if (!cartHydrated) {
       return;
     }
     try {
@@ -348,7 +367,7 @@ export function PublicMenuView({
     } catch {
       // Ignorer erreur stockage navigateur
     }
-  }, [cart, cartStorageKey]);
+  }, [cart, cartStorageKey, cartHydrated]);
 
   // Rafraîchissement automatique du suivi tant que la commande est active
   useEffect(() => {
@@ -388,12 +407,67 @@ export function PublicMenuView({
     [items]
   );
 
-  const visibleCategories = useMemo(() => {
-    if (selectedCategoryId === 'all') {
-      return categories;
+  // Hauteur réelle de l'en-tête collant (varie selon la largeur d'écran)
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) {
+      return;
     }
-    return categories.filter((c) => c.id === selectedCategoryId);
-  }, [categories, selectedCategoryId]);
+    const update = () => setHeaderHeight(el.getBoundingClientRect().height);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Catégorie active selon la position de défilement
+  useEffect(() => {
+    const sections = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-category-section]')
+    );
+    if (sections.length === 0) {
+      return;
+    }
+    const onScroll = () => {
+      const line = headerHeight + 90;
+      let current = sections[0]!.dataset.categorySection ?? null;
+      for (const section of sections) {
+        if (section.getBoundingClientRect().top - line <= 0) {
+          current = section.dataset.categorySection ?? current;
+        }
+      }
+      setActiveCategoryId(current);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [headerHeight, categories, items]);
+
+  // Garde la pastille active visible dans la barre horizontale
+  useEffect(() => {
+    if (!activeCategoryId || !chipsRef.current) {
+      return;
+    }
+    const chip = chipsRef.current.querySelector<HTMLElement>(
+      `[data-chip="${activeCategoryId}"]`
+    );
+    if (chip) {
+      const bar = chipsRef.current;
+      bar.scrollTo({
+        left: chip.offsetLeft - bar.clientWidth / 2 + chip.clientWidth / 2,
+        behavior: 'smooth',
+      });
+    }
+  }, [activeCategoryId]);
+
+  function scrollToCategory(categoryId: string) {
+    setActiveCategoryId(categoryId);
+    document
+      .getElementById(`categorie-${categoryId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const detailItem = detailItemId ? (itemById.get(detailItemId) ?? null) : null;
 
   const cartLines = useMemo(() => {
     return cart
@@ -456,6 +530,21 @@ export function PublicMenuView({
       }
       return [...prev, { itemId, quantity: 1 }];
     });
+  }
+
+  /** Ajout avec l'animation « vers le panier » puis rebond du compteur. */
+  function addItemAnimated(
+    itemId: string,
+    quantity: number,
+    source: Element | null
+  ) {
+    for (let i = 0; i < quantity; i++) {
+      addItem(itemId);
+    }
+    if ('vibrate' in navigator) {
+      navigator.vibrate?.(18);
+    }
+    flyToCart(source, () => setCartBump((n) => n + 1));
   }
 
   function decrementItem(itemId: string) {
@@ -555,6 +644,11 @@ export function PublicMenuView({
       }
       if (created.payment?.checkoutUrl) {
         window.location.assign(created.payment.checkoutUrl);
+      } else {
+        // Le client suit sa commande en direct sur la page illustrée
+        window.location.assign(
+          getPublicOrderTrackingPath(establishment.slug, created.id, created.trackingToken)
+        );
       }
     } catch {
       setCheckoutError(labels.checkoutErrorGeneric);
@@ -583,9 +677,11 @@ export function PublicMenuView({
   return (
     <div className="min-h-screen bg-[#f7f3ec] pb-24 text-[#12161f] lg:pb-12">
       {/* Barre supérieure Obsidienne & Champagne */}
-      <header className="sticky top-0 z-40 border-b border-[#dfc084]/20 bg-[#0b0e14]/92 text-white backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-40 border-b border-[#dfc084]/20 bg-[#0b0e14]/92 text-white backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
             <Link
               href={`/etablissements/${encodeURIComponent(establishment.slug)}`}
               className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/8 text-[#dfc084] ring-1 ring-[#dfc084]/35 transition hover:ring-[#dfc084]"
@@ -593,32 +689,35 @@ export function PublicMenuView({
             >
               <UtensilsCrossed className="h-5 w-5" />
             </Link>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href={`/etablissements/${encodeURIComponent(establishment.slug)}`}
-                  className="font-display text-xl font-bold text-white transition hover:text-[#dfc084]"
+                  className="block truncate font-display text-lg font-bold text-white transition hover:text-[#dfc084] sm:text-xl"
                 >
                   {establishment.name}
                 </Link>
-                <span className="rounded-full border border-[#dfc084]/30 bg-[#dfc084]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#ead098]">
+                <span className="hidden rounded-full border border-[#dfc084]/30 bg-[#dfc084]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#ead098] sm:inline">
                   {typeLabel}
                 </span>
               </div>
-              <p className="flex items-center gap-1.5 text-xs text-[#adb6c5]">
-                <MapPin className="h-3 w-3 text-[#dfc084]" />
-                {establishment.city} · {establishment.country}
+              <p className="flex items-center gap-1.5 text-xs whitespace-nowrap text-[#adb6c5]">
+                <MapPin className="h-3 w-3 shrink-0 text-[#dfc084]" />
+                <span className="truncate">
+                  {establishment.city} · {establishment.country}
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Link
               href={getPublicBookingPath(establishment.slug)}
+              aria-label={labels.openBooking}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white transition hover:border-[#dfc084]/50 hover:bg-white/10"
             >
               <CalendarCheck2 className="h-3.5 w-3.5 text-[#dfc084]" />
-              {labels.openBooking}
+              <span className="hidden md:inline">{labels.openBooking}</span>
             </Link>
             {publishedTourQrSlug ? (
               <Link
@@ -626,16 +725,18 @@ export function PublicMenuView({
                 className="qa-gold-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
               >
                 <Compass className="h-3.5 w-3.5" />
-                {labels.openTour360}
+                <span className="hidden md:inline">{labels.openTour360}</span>
+                <span className="md:hidden">360°</span>
               </Link>
             ) : null}
             <button
               type="button"
               onClick={() => setShowQrShare((prev) => !prev)}
+              aria-label={labels.badge}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white transition hover:border-[#dfc084]/50"
             >
               <QrCode className="h-3.5 w-3.5 text-[#dfc084]" />
-              {labels.badge}
+              <span className="hidden md:inline">{labels.badge}</span>
             </button>
             {identityLabels ? (
               guestProfile?.isAuthenticated ? (
@@ -644,16 +745,18 @@ export function PublicMenuView({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[#dfc084]/40 bg-[#dfc084]/12 px-3.5 py-2 text-xs font-semibold text-[#ead098] transition hover:bg-[#dfc084]/20"
                 >
                   <UserCheck className="h-3.5 w-3.5 text-[#dfc084]" />
-                  <span className="max-w-[160px] truncate">
+                  <span className="hidden max-w-[160px] truncate md:inline">
                     {guestProfile.fullName} · {identityLabels.mySpaceShortcut}
                   </span>
                 </Link>
               ) : (
                 <Link
                   href="/connexion"
+                  aria-label={identityLabels.loginShortcut}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white transition hover:border-[#dfc084]/50"
                 >
-                  {identityLabels.loginShortcut}
+                  <UserCheck className="h-3.5 w-3.5 text-[#dfc084] md:hidden" />
+                  <span className="hidden md:inline">{identityLabels.loginShortcut}</span>
                 </Link>
               )
             ) : null}
@@ -663,8 +766,25 @@ export function PublicMenuView({
 
       <main className="mx-auto max-w-6xl px-5 py-8 sm:px-6">
         {/* Bandeau présentation gastronomique + QR optionnel */}
-        <section className="qa-obsidian-stage rounded-[2rem] border border-[#dfc084]/25 p-6 text-white shadow-xl sm:p-8">
-          <div className="flex flex-wrap items-start justify-between gap-6">
+        <section
+          className={`relative overflow-hidden rounded-[2rem] border border-[#dfc084]/25 p-6 text-white shadow-xl sm:p-8 ${
+            establishment.coverImageUrl ? 'min-h-[260px] bg-[#0b0e14] sm:min-h-[300px]' : 'qa-obsidian-stage'
+          }`}
+        >
+          {establishment.coverImageUrl ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element -- couverture déjà optimisée (WebP 1600 px) */}
+              <img
+                src={establishment.coverImageUrl}
+                alt=""
+                aria-hidden="true"
+                className="qa-cover-zoom absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#0b0e14]/95 via-[#0b0e14]/70 to-[#0b0e14]/10" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0b0e14]/80 via-transparent to-transparent" />
+            </>
+          ) : null}
+          <div className="relative flex flex-wrap items-start justify-between gap-6">
             <div className="max-w-2xl space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#dfc084]/35 bg-[#dfc084]/15 px-3 py-1 text-xs font-semibold text-[#ead098]">
@@ -710,114 +830,60 @@ export function PublicMenuView({
             ) : null}
           </div>
 
-          {/* Filtres par catégorie */}
-          {categories.length > 0 ? (
-            <div className="mt-6 flex flex-wrap gap-2 border-t border-white/10 pt-5">
-              <button
-                type="button"
-                onClick={() => setSelectedCategoryId('all')}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                  selectedCategoryId === 'all'
-                    ? 'bg-[#dfc084] text-[#0b0e14] shadow-sm'
-                    : 'border border-white/15 bg-white/5 text-[#d5dce6] hover:bg-white/12 hover:text-white'
-                }`}
-              >
-                {labels.allCategories}
-              </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                    selectedCategoryId === cat.id
-                      ? 'bg-[#dfc084] text-[#0b0e14] shadow-sm'
-                      : 'border border-white/15 bg-white/5 text-[#d5dce6] hover:bg-white/12 hover:text-white'
-                  }`}
-                >
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-          ) : null}
         </section>
 
-        <div className="mt-8 grid gap-8 lg:grid-cols-3">
-          {/* Colonne Carte */}
-          <div className="space-y-8 lg:col-span-2">
-            {selectedCategoryId === 'all' && featuredItems.length > 0 ? (
-              <section className="rounded-3xl border border-[#e7dfd1] bg-white p-6 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-[#8b6429]" />
-                  <h2 className="text-base font-semibold text-[#14181f]">
-                    {labels.featuredTitle}
-                  </h2>
-                </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {featuredItems.map((item) => {
-                    const qty = quantityByItemId.get(item.id) ?? 0;
-                    return (
-                      <div
-                        key={`featured-${item.id}`}
-                        className="flex flex-col justify-between rounded-2xl border border-[#e7dfd1] bg-[#faf7f2] p-4"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-semibold text-[#14181f]">
-                              {item.name}
-                            </h3>
-                            <span className="shrink-0 text-sm font-semibold text-[#8b6429]">
-                              {formatMoney(item.priceMinor, item.currency)}
-                            </span>
-                          </div>
-                          {item.description ? (
-                            <p className="text-xs leading-relaxed text-[#5a6270]">
-                              {item.description}
-                            </p>
-                          ) : null}
-                        </div>
+        {/* Navigation par catégorie, toujours visible */}
+        {categories.length > 0 ? (
+          <nav
+            className="sticky z-30 -mx-5 mt-6 border-b border-[#e7dfd1] bg-[#f7f3ec]/92 px-5 py-3 backdrop-blur-lg sm:-mx-6 sm:px-6"
+            style={{ top: headerHeight }}
+            aria-label={labels.allCategories}
+          >
+            <div ref={chipsRef} className="qa-scrollbar-none flex gap-2 overflow-x-auto">
+              {categories
+                .filter((cat) => items.some((item) => item.categoryId === cat.id))
+                .map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    data-chip={cat.id}
+                    onClick={() => scrollToCategory(cat.id)}
+                    className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap transition ${
+                      activeCategoryId === cat.id
+                        ? 'bg-[#14181f] text-[#f0d9a2] shadow-md'
+                        : 'bg-white text-[#3d4450] ring-1 ring-[#e7dfd1] hover:ring-[#d9b26f]'
+                    }`}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+            </div>
+          </nav>
+        ) : null}
 
-                        <div className="mt-3 flex items-center justify-between gap-2 pt-2">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#f5ebd8] px-2 py-0.5 text-[11px] font-medium text-[#8b6429]">
-                            <Sparkles className="h-3 w-3" />
-                            {labels.featuredBadge}
-                          </span>
-                          {qty > 0 ? (
-                            <div className="inline-flex items-center gap-2 rounded-xl border border-[#e7dfd1] bg-white px-2 py-1">
-                              <button
-                                type="button"
-                                onClick={() => decrementItem(item.id)}
-                                aria-label={labels.removeLine}
-                                className="rounded p-0.5 text-[#5a6270] hover:text-[#14181f]"
-                              >
-                                <Minus className="h-3.5 w-3.5" />
-                              </button>
-                              <span className="min-w-[1.25rem] text-center text-xs font-semibold text-[#14181f]">
-                                {qty}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => addItem(item.id)}
-                                aria-label={labels.addToCart}
-                                className="rounded p-0.5 text-[#5a6270] hover:text-[#14181f]"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => addItem(item.id)}
-                              className="inline-flex items-center gap-1 rounded-xl bg-[#14181f] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#232a36]"
-                            >
-                              <Plus className="h-3.5 w-3.5 text-[#d9b26f]" />
-                              {labels.addToCart}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+        <div className="mt-6 grid gap-8 lg:grid-cols-3">
+          {/* Colonne Carte */}
+          <div className="min-w-0 space-y-10 lg:col-span-2">
+            {featuredItems.length > 0 ? (
+              <section>
+                <h2 className="flex items-center gap-2 font-display text-2xl font-bold text-[#14181f]">
+                  <Sparkles className="h-5 w-5 text-[#b88a44]" />
+                  {labels.featuredTitle}
+                </h2>
+                <p className="mt-1 text-xs text-[#5a6270]">{labels.featuredSubtitle}</p>
+                <div className="qa-scrollbar-none -mx-5 mt-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pt-1 pb-4 sm:-mx-6 sm:px-6">
+                  {featuredItems.map((item) => (
+                    <MenuDishCard
+                      key={`featured-${item.id}`}
+                      item={item}
+                      variant="featured"
+                      qty={quantityByItemId.get(item.id) ?? 0}
+                      labels={labels}
+                      onAdd={(source) => addItemAnimated(item.id, 1, source)}
+                      onRemove={() => decrementItem(item.id)}
+                      onOpen={() => setDetailItemId(item.id)}
+                    />
+                  ))}
                 </div>
               </section>
             ) : null}
@@ -827,7 +893,7 @@ export function PublicMenuView({
                 <p className="text-sm text-[#5a6270]">{labels.emptyMenu}</p>
               </section>
             ) : (
-              visibleCategories.map((category) => {
+              categories.map((category) => {
                 const categoryItems = items.filter(
                   (item) => item.categoryId === category.id
                 );
@@ -837,110 +903,40 @@ export function PublicMenuView({
                 return (
                   <section
                     key={category.id}
-                    className="rounded-3xl border border-[#e7dfd1] bg-white p-6 shadow-sm"
+                    id={`categorie-${category.id}`}
+                    data-category-section={category.id}
+                    style={{ scrollMarginTop: headerHeight + 72 }}
                   >
-                    <div className="border-b border-[#e7dfd1] pb-3">
-                      <h2 className="text-lg font-semibold text-[#14181f]">
-                        {category.name}
-                      </h2>
-                      {category.description ? (
-                        <p className="mt-1 text-xs text-[#5a6270]">
-                          {category.description}
-                        </p>
-                      ) : null}
+                    <div className="flex items-baseline justify-between gap-3 border-b border-[#e7dfd1] pb-3">
+                      <div>
+                        <h2 className="font-display text-2xl font-bold text-[#14181f]">
+                          {category.name}
+                        </h2>
+                        {category.description ? (
+                          <p className="mt-1 text-xs text-[#5a6270]">
+                            {category.description}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 text-xs font-medium text-[#8b6429]">
+                        {categoryItems.length === 1
+                          ? labels.dishesCountOne
+                          : labels.dishesCount.replace('{n}', String(categoryItems.length))}
+                      </span>
                     </div>
 
-                    <div className="mt-4 divide-y divide-[#efe8da]">
-                      {categoryItems.map((item) => {
-                        const qty = quantityByItemId.get(item.id) ?? 0;
-                        return (
-                          <div
-                            key={item.id}
-                            className={`flex flex-wrap items-start justify-between gap-4 py-4 first:pt-1 last:pb-1 ${
-                              !item.isAvailable ? 'opacity-65' : ''
-                            }`}
-                          >
-                            <div className="max-w-lg space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="text-sm font-semibold text-[#14181f]">
-                                  {item.name}
-                                </h3>
-                                {item.isFeatured ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#f5ebd8] px-2 py-0.5 text-[11px] font-medium text-[#8b6429]">
-                                    <Sparkles className="h-3 w-3" />
-                                    {labels.featuredBadge}
-                                  </span>
-                                ) : null}
-                                <span
-                                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                                    item.isAvailable
-                                      ? 'bg-[#e6f4ef] text-[#176b54]'
-                                      : 'bg-red-100 text-red-700'
-                                  }`}
-                                >
-                                  {item.isAvailable
-                                    ? labels.availableBadge
-                                    : labels.unavailableBadge}
-                                </span>
-                                {item.prepTimeMinutes !== null ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] text-[#5a6270]">
-                                    <Clock className="h-3 w-3" />
-                                    {labels.prepTimePrefix}{' '}
-                                    {item.prepTimeMinutes}{' '}
-                                    {labels.prepTimeSuffix}
-                                  </span>
-                                ) : null}
-                              </div>
-                              {item.description ? (
-                                <p className="text-xs leading-relaxed text-[#5a6270]">
-                                  {item.description}
-                                </p>
-                              ) : null}
-                            </div>
-
-                            <div className="flex items-center gap-3">
-                              <span className="text-sm font-semibold text-[#14181f]">
-                                {formatMoney(item.priceMinor, item.currency)}
-                              </span>
-
-                              {item.isAvailable ? (
-                                qty > 0 ? (
-                                  <div className="inline-flex items-center gap-2 rounded-xl border border-[#e7dfd1] bg-[#faf7f2] px-2 py-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => decrementItem(item.id)}
-                                      aria-label={labels.removeLine}
-                                      className="rounded p-0.5 text-[#5a6270] hover:text-[#14181f]"
-                                    >
-                                      <Minus className="h-3.5 w-3.5" />
-                                    </button>
-                                    <span className="min-w-[1.25rem] text-center text-xs font-semibold text-[#14181f]">
-                                      {qty}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => addItem(item.id)}
-                                      aria-label={labels.addToCart}
-                                      className="rounded p-0.5 text-[#5a6270] hover:text-[#14181f]"
-                                    >
-                                      <Plus className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => addItem(item.id)}
-                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#14181f] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#232a36]"
-                                  >
-                                    <Plus className="h-3.5 w-3.5 text-[#d9b26f]" />
-                                    {labels.addToCart}
-                                  </button>
-                                )
-                              ) : null}
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                      {categoryItems.map((item) => (
+                        <MenuDishCard
+                          key={item.id}
+                          item={item}
+                          qty={quantityByItemId.get(item.id) ?? 0}
+                          labels={labels}
+                          onAdd={(source) => addItemAnimated(item.id, 1, source)}
+                          onRemove={() => decrementItem(item.id)}
+                          onOpen={() => setDetailItemId(item.id)}
+                        />
+                      ))}
                     </div>
                   </section>
                 );
@@ -1012,6 +1008,27 @@ export function PublicMenuView({
                     ))}
                   </ul>
 
+                  <Link
+                    href={getPublicOrderTrackingPath(
+                      establishment.slug,
+                      trackedOrder.id,
+                      trackedOrder.trackingToken
+                    )}
+                    className="flex items-center gap-3 rounded-2xl bg-[#14181f] p-2 pr-4 text-white transition hover:bg-[#232a36]"
+                  >
+                    <span className="w-20 shrink-0">
+                      <OrderStageIllustration
+                        stage={
+                          computeJourney(trackedOrder, journeyLabels).visual
+                        }
+                        title={labels.statusLabels[trackedOrder.status]}
+                      />
+                    </span>
+                    <span className="text-xs font-semibold">
+                      {labels.followLiveCta}
+                    </span>
+                  </Link>
+
                   {trackedOrder.delivery ? (
                     <div className="space-y-1.5 rounded-2xl border border-[#b5dfd1] bg-[#e6f4ef]/60 p-3 text-[#14181f]">
                       <div className="flex items-center justify-between gap-2 text-xs">
@@ -1043,12 +1060,6 @@ export function PublicMenuView({
                           {trackedOrder.delivery.deliveryOtpCode}
                         </span>
                       </div>
-                      <Link
-                        href={`/suivi/${encodeURIComponent(establishment.slug)}/${encodeURIComponent(trackedOrder.id)}?token=${encodeURIComponent(trackedOrder.trackingToken)}`}
-                        className="block w-full rounded-xl bg-[#14181f] px-3 py-2 text-center text-xs font-semibold text-white transition hover:bg-[#232a36]"
-                      >
-                        {labels.openLiveTrackingCta}
-                      </Link>
                     </div>
                   ) : null}
 
@@ -1114,10 +1125,26 @@ export function PublicMenuView({
             ) : null}
 
             {/* Panier + validation */}
-            <section className="rounded-3xl border border-[#e7dfd1] bg-white p-6 shadow-sm">
+            <section
+              id="qa-panier"
+              className="scroll-mt-24 rounded-3xl border border-[#e7dfd1] bg-white p-6 shadow-sm"
+            >
               <div className="flex items-center justify-between gap-2 border-b border-[#e7dfd1] pb-3">
                 <div className="flex items-center gap-2">
-                  <ShoppingBag className="h-4 w-4 text-[#8b6429]" />
+                  <span
+                    key={`bump-${cartBump}`}
+                    data-cart-target
+                    className={`relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#14181f] text-[#d9b26f] ${
+                      cartBump > 0 ? 'qa-cart-bump' : ''
+                    }`}
+                  >
+                    <ShoppingBag className="h-4 w-4" />
+                    {totalItemsCount > 0 ? (
+                      <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d9b26f] px-1 text-[10px] font-bold text-[#14181f]">
+                        {totalItemsCount}
+                      </span>
+                    ) : null}
+                  </span>
                   <h2 className="text-base font-semibold text-[#14181f]">
                     {labels.cartTitle}
                   </h2>
@@ -1602,10 +1629,16 @@ export function PublicMenuView({
 
       {/* Barre panier flottante mobile */}
       {cart.length > 0 && singleSubtotalEntry ? (
-        <div className="fixed inset-x-4 bottom-4 z-40 lg:hidden">
+        <div className="qa-mobile-cart-in fixed inset-x-4 bottom-4 z-40 lg:hidden">
           <div className="qa-glass-dark flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-white">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#dfc084] text-xs font-bold text-[#0b0e14]">
+              <span
+                key={`mbump-${cartBump}`}
+                data-cart-target
+                className={`flex h-9 w-9 items-center justify-center rounded-xl bg-[#dfc084] text-xs font-bold text-[#0b0e14] ${
+                  cartBump > 0 ? 'qa-cart-bump' : ''
+                }`}
+              >
                 {cart.reduce((sum, entry) => sum + entry.quantity, 0)}
               </span>
               <span className="qa-tabular text-sm font-bold text-white">
@@ -1615,17 +1648,31 @@ export function PublicMenuView({
             <button
               type="button"
               onClick={() =>
-                window.scrollTo({
-                  top: document.body.scrollHeight,
-                  behavior: 'smooth',
-                })
+                document
+                  .getElementById('qa-panier')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
               className="qa-gold-btn rounded-xl px-4 py-2 text-xs font-semibold"
             >
-              {labels.submitOrderButton}
+              {labels.viewCart}
             </button>
           </div>
         </div>
+      ) : null}
+      {detailItem ? (
+        <DishDetailSheet
+          item={detailItem}
+          categoryName={
+            categories.find((c) => c.id === detailItem.categoryId)?.name ?? null
+          }
+          inCartQty={quantityByItemId.get(detailItem.id) ?? 0}
+          labels={labels}
+          onClose={() => setDetailItemId(null)}
+          onAdd={(quantity, source) => {
+            addItemAnimated(detailItem.id, quantity, source);
+            setDetailItemId(null);
+          }}
+        />
       ) : null}
     </div>
   );

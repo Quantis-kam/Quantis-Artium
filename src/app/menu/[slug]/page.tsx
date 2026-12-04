@@ -119,6 +119,7 @@ export default async function PublicEstablishmentMenuPage({
       items={serializedItems}
       deliveryZones={serializedDeliveryZones}
       labels={dict.publicMenu}
+      journeyLabels={dict.orderJourney}
     />
   );
 }

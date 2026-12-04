@@ -9,6 +9,7 @@ import {
   auditLogs,
   establishments,
   hotspots,
+  menuItems,
   scenes,
   tours,
   type EstablishmentBranding,
@@ -618,6 +619,28 @@ export async function authorizeMediaKeyAccess(
   });
 
   if (publicMatch) {
+    return { safeKey, isPublic: true };
+  }
+
+  // 1 bis. Photos de plats et couvertures : publiques pour les établissements actifs
+  const publicMenuOrCover = await withPublicReadContext(async (tx) => {
+    const itemRows = await tx
+      .select({ id: menuItems.id })
+      .from(menuItems)
+      .where(eq(menuItems.imageKey, safeKey))
+      .limit(1);
+    if (itemRows.length > 0) {
+      return true;
+    }
+    const coverRows = await tx
+      .select({ id: establishments.id })
+      .from(establishments)
+      .where(eq(establishments.coverImageKey, safeKey))
+      .limit(1);
+    return coverRows.length > 0;
+  });
+
+  if (publicMenuOrCover) {
     return { safeKey, isPublic: true };
   }
 

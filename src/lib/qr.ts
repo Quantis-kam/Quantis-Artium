@@ -84,3 +84,14 @@ export async function generateQrSvg(url: string): Promise<string> {
   });
 }
 
+
+/** Page publique de suivi illustré d'une commande (jeton secret requis). */
+export function getPublicOrderTrackingPath(
+  establishmentSlug: string,
+  orderId: string,
+  trackingToken: string
+): string {
+  return `/suivi/${encodeURIComponent(establishmentSlug)}/${encodeURIComponent(
+    orderId
+  )}?token=${encodeURIComponent(trackingToken)}`;
+}

@@ -1,9 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import {
-  PublicTourViewer,
-  type PublicEstablishmentDisplay,
-} from '@/components/tours/PublicTourViewer';
+import { ImmersiveTourViewer } from '@/components/tours/ImmersiveTourViewer';
+import type { PublicEstablishmentDisplay } from '@/components/tours/PublicTourViewer';
 import type { SerializedSceneView } from '@/components/tours/SceneUploadManager';
 import type { SerializedHotspotView } from '@/components/tours/TourEditor360';
 import type { SerializedTourSummary } from '@/components/tours/ToursOverviewPanel';
@@ -36,10 +34,14 @@ export async function generateMetadata({
 
 export default async function PublicTourPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ qrCodeSlug: string }>;
+  searchParams?: Promise<{ scene?: string }>;
 }) {
   const { qrCodeSlug } = await params;
+  // ?scene=<id> : ouvrir directement sur une scène (ex. la table réservée)
+  const requestedSceneId = (await searchParams)?.scene ?? null;
   const data = await getPublishedTourByQrSlug(qrCodeSlug);
 
   if (!data) {
@@ -85,13 +87,15 @@ export default async function PublicTourPage({
   );
 
   return (
-    <PublicTourViewer
+    <ImmersiveTourViewer
       establishment={establishment}
       tour={serializedTour}
       scenes={serializedScenes}
       hotspots={serializedHotspots}
       labels={dict.publicTour}
+      roomCategoryLabels={dict.workspace.scenes.roomCategories}
       typeLabel={typeLabel}
+      startSceneId={requestedSceneId}
     />
   );
 }

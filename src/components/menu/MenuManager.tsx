@@ -25,6 +25,7 @@ import {
   parseDisplayAmountToMinor,
 } from '@/lib/money';
 import { getPublicMenuPath } from '@/lib/qr';
+import { DishPhotoEditor } from './DishPhotoEditor';
 
 export interface SerializedMenuCategory {
   id: string;
@@ -46,6 +47,7 @@ export interface SerializedMenuItem {
   priceMinor: number;
   currency: CurrencyCode;
   imageKey: string | null;
+  imageUrl: string | null;
   prepTimeMinutes: number | null;
   isAvailable: boolean;
   isFeatured: boolean;
@@ -1310,7 +1312,20 @@ export function MenuManager({
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div className="space-y-1.5">
+                      <DishPhotoEditor
+                        establishmentId={establishmentId}
+                        item={item}
+                        canWrite={canWrite}
+                        labels={labels}
+                        onUpdated={(updated) => {
+                          setItems((prev) =>
+                            prev.map((it) => (it.id === updated.id ? updated : it))
+                          );
+                          setFeedback({ kind: 'success', text: labels.photoSaved });
+                        }}
+                        onError={(text) => setFeedback({ kind: 'error', text })}
+                      />
+                      <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-semibold text-[#14181f]">
                             {item.name}

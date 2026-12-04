@@ -3,6 +3,7 @@ import {
   KitchenBoard,
   type SerializedOrderView,
 } from '@/components/kitchen/KitchenBoard';
+import { listEstablishmentMenu } from '@/db/repositories/menu';
 import { listEstablishmentOrders } from '@/db/repositories/orders';
 import { getDictionary } from '@/i18n';
 import { hasPermission } from '@/lib/auth/permissions';
@@ -22,7 +23,17 @@ export default async function WorkspaceKitchenPage() {
   }
 
   const dict = getDictionary('fr');
-  const rawOrders = await listEstablishmentOrders(active.establishmentId);
+  const [rawOrders, menu] = await Promise.all([
+    listEstablishmentOrders(active.establishmentId),
+    listEstablishmentMenu(active.establishmentId),
+  ]);
+  // Photo et temps de préparation de chaque plat, pour illustrer les tickets
+  const dishInfo = Object.fromEntries(
+    menu.items.map((item) => [
+      item.id,
+      { imageUrl: item.imageUrl, prepTimeMinutes: item.prepTimeMinutes },
+    ])
+  );
   const canManageOrders = hasPermission(active.role, 'orders:manage');
 
   const serializedOrders: SerializedOrderView[] = rawOrders.map((order) => ({
@@ -43,6 +54,7 @@ export default async function WorkspaceKitchenPage() {
       initialOrders={serializedOrders}
       initialNowIso={new Date().toISOString()}
       labels={dict.kitchenWorkspace}
+      dishInfo={dishInfo}
     />
   );
 }
