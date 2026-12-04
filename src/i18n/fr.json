@@ -409,7 +409,10 @@
     "bookButton": "Réserver",
     "whatsappButton": "WhatsApp",
     "whatsappMessage": "Bonjour, je viens de visiter {name} en 360° et j'aimerais avoir plus d'informations.",
-    "goTo": "Aller à"
+    "goTo": "Aller à",
+    "ctrlZoomHint": "Maintenez Ctrl + molette pour zoomer",
+    "twoFingersHint": "Utilisez deux doigts pour naviguer",
+    "loadingText": "Chargement de la scène 360°…"
   },
   "captureRequest": {
     "title": "Demander une capture 360° de votre établissement",
@@ -1817,7 +1820,20 @@
     "hudPayBadge": "Wave · Orange · Moov",
     "bentoSpatialTag": "Architecture Spatiale",
     "bentoCommerceTag": "Expérience Client Sans Couture",
-    "bentoCockpitTag": "Cockpit Exécutif"
+    "bentoCockpitTag": "Cockpit Exécutif",
+    "heroTryDemoCta": "Tester Atrium Lodge en 360°",
+    "featuredDemoBadge": "Démo en direct",
+    "featuredTour360Cta": "Visiter en 360°",
+    "featuredProfileCta": "Fiche & Carte",
+    "lodgeDemoEyebrow": "Démo interactive en direct · Accès libre",
+    "lodgeDemoTitle": "Testez Atrium Lodge directement ici",
+    "lodgeDemoSubtitle": "Faites pivoter la caméra à 360°, passez de la piscine au rooftop d'un clic, puis testez la carte digitale et la réservation comme un vrai client.",
+    "lodgeDemoHint": "Glissez pour regarder autour · Cliquez sur les repères",
+    "lodgeDemoFullscreenCta": "Plein écran immersif",
+    "lodgeDemoMenuCta": "Tester la carte & commander",
+    "lodgeDemoBookingCta": "Réserver table / chambre",
+    "lodgeDemoProfileCta": "Fiche complète",
+    "lodgeDemoSpacesUnit": "espaces 360° HD"
   },
   "workspaceShell": {
     "cockpitLabel": "Cockpit Exécutif",

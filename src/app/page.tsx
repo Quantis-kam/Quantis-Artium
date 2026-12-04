@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Box,
   Building2,
+  CalendarCheck2,
   Camera,
   Check,
   Compass,
@@ -18,8 +19,16 @@ import Link from 'next/link';
 import { PublicDirectoryClient } from '@/components/directory/PublicDirectoryClient';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
+import {
+  PublicTourViewer,
+  type PublicEstablishmentDisplay,
+} from '@/components/tours/PublicTourViewer';
+import type { SerializedSceneView } from '@/components/tours/SceneUploadManager';
+import type { SerializedHotspotView } from '@/components/tours/TourEditor360';
+import type { SerializedTourSummary } from '@/components/tours/ToursOverviewPanel';
 import { searchPublicEstablishments } from '@/db/repositories/directory';
 import { getFoundationSnapshot } from '@/db/repositories/foundation';
+import { getPublishedTourByQrSlug } from '@/db/repositories/tours';
 import { getDictionary } from '@/i18n';
 import { getServerSession } from '@/lib/auth/session';
 import {
@@ -28,7 +37,15 @@ import {
 } from '@/lib/directory/schemas';
 import { formatMoney } from '@/lib/money';
 import { SAAS_PLAN_ORDER, SAAS_PLANS } from '@/lib/platform/plans';
-import { getPublic3DSpacePath } from '@/lib/qr';
+import {
+  getPublic3DSpacePath,
+  getPublicBookingPath,
+  getPublicMenuPath,
+  getPublicTourPath,
+} from '@/lib/qr';
+
+const SHOWCASE_ESTABLISHMENT_SLUG = 'atrium-lodge-demo';
+const SHOWCASE_TOUR_QR_SLUG = 'atrium-lodge';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +58,7 @@ export default async function HomePage({
   const resolvedSearchParams = await searchParams;
   const parsedQuery = parseSafeDirectoryQuery(resolvedSearchParams);
 
-  const [snapshot, directoryResult, session] = await Promise.all([
+  const [snapshot, directoryResult, session, lodgeTourData] = await Promise.all([
     getFoundationSnapshot(),
     searchPublicEstablishments(parsedQuery).catch(() => ({
       establishments: [],
@@ -49,13 +66,54 @@ export default async function HomePage({
       totalActiveCount: 0,
     })),
     getServerSession().catch(() => null),
+    getPublishedTourByQrSlug(SHOWCASE_TOUR_QR_SLUG).catch(() => null),
   ]);
 
-  const featured = directoryResult.establishments[0] ?? null;
+  const lodgeCard =
+    directoryResult.establishments.find(
+      (item) => item.slug === SHOWCASE_ESTABLISHMENT_SLUG
+    ) ?? null;
+  const featured = lodgeCard ?? directoryResult.establishments[0] ?? null;
+  const isLodgeFeatured = featured?.slug === SHOWCASE_ESTABLISHMENT_SLUG;
   const total3dSpaces = directoryResult.establishments.reduce(
     (sum, item) => sum + item.published3dSpacesCount,
     0
   );
+
+  const showcaseTour =
+    lodgeTourData && lodgeTourData.scenes.length > 0
+      ? {
+          establishment: {
+            id: lodgeTourData.establishment.id,
+            slug: lodgeTourData.establishment.slug,
+            name: lodgeTourData.establishment.name,
+            type: lodgeTourData.establishment.type,
+            city: lodgeTourData.establishment.city,
+            country: lodgeTourData.establishment.country,
+            address: lodgeTourData.establishment.address,
+            phone: lodgeTourData.establishment.phone,
+            description: lodgeTourData.establishment.description,
+          } satisfies PublicEstablishmentDisplay,
+          typeLabel:
+            dict.directory.typeLabels[lodgeTourData.establishment.type],
+          tour: {
+            ...lodgeTourData.tour,
+            createdAt: lodgeTourData.tour.createdAt.toISOString(),
+          } satisfies SerializedTourSummary,
+          scenes: lodgeTourData.scenes.map(
+            (s): SerializedSceneView => ({
+              ...s,
+              createdAt: s.createdAt.toISOString(),
+            })
+          ),
+          hotspots: lodgeTourData.hotspots.map(
+            (h): SerializedHotspotView => ({
+              ...h,
+              createdAt: h.createdAt.toISOString(),
+            })
+          ),
+        }
+      : null;
 
   return (
     <div className="min-h-screen bg-[#f7f3ec] text-[#12161f]">
@@ -84,30 +142,42 @@ export default async function HomePage({
 
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
               <a
-                href="#annuaire"
+                href={showcaseTour ? '#demo-lodge' : '#annuaire'}
                 className="qa-gold-btn inline-flex items-center gap-2.5 rounded-2xl px-6 py-3.5 text-sm font-semibold"
               >
                 <Compass className="h-4 w-4" />
-                {dict.landing.primaryCta}
+                {showcaseTour
+                  ? dict.landing.heroTryDemoCta
+                  : dict.landing.primaryCta}
                 <ArrowRight className="h-4 w-4" />
               </a>
 
-              <Link
-                href={session ? '/espace' : '/demande-capture'}
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/[0.06] px-6 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:border-[#dfc084]/50 hover:bg-white/12"
-              >
-                {session ? (
-                  <>
-                    {dict.landing.workspaceCta}
-                    <ArrowRight className="h-4 w-4 text-[#dfc084]" />
-                  </>
-                ) : (
-                  <>
-                    <Camera className="h-4 w-4 text-[#dfc084]" />
-                    {dict.landing.secondaryCta}
-                  </>
-                )}
-              </Link>
+              {showcaseTour ? (
+                <a
+                  href="#annuaire"
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/[0.06] px-6 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:border-[#dfc084]/50 hover:bg-white/12"
+                >
+                  {dict.landing.primaryCta}
+                  <ArrowRight className="h-4 w-4 text-[#dfc084]" />
+                </a>
+              ) : (
+                <Link
+                  href={session ? '/espace' : '/demande-capture'}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/[0.06] px-6 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:border-[#dfc084]/50 hover:bg-white/12"
+                >
+                  {session ? (
+                    <>
+                      {dict.landing.workspaceCta}
+                      <ArrowRight className="h-4 w-4 text-[#dfc084]" />
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="h-4 w-4 text-[#dfc084]" />
+                      {dict.landing.secondaryCta}
+                    </>
+                  )}
+                </Link>
+              )}
             </div>
 
             {/* Parcours client en 3 temps */}
@@ -186,7 +256,9 @@ export default async function HomePage({
 
                   <div className="absolute top-4 right-4 left-4 flex items-center justify-between gap-2">
                     <span className="rounded-full bg-[#dfc084] px-3 py-1 text-[11px] font-bold tracking-wide text-[#0b0e14] uppercase">
-                      {dict.landing.featuredBadge}
+                      {isLodgeFeatured
+                        ? dict.landing.featuredDemoBadge
+                        : dict.landing.featuredBadge}
                     </span>
                     {featured.averageRating !== null ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#0b0e14]/80 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md">
@@ -240,13 +312,24 @@ export default async function HomePage({
                   </div>
 
                   <div className="flex gap-2.5">
-                    <Link
-                      href={`/etablissements/${encodeURIComponent(featured.slug)}`}
-                      className="qa-gold-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
-                    >
-                      {dict.landing.featuredOpenCta}
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
+                    {featured.primaryTour ? (
+                      <Link
+                        href={getPublicTourPath(featured.primaryTour.qrCodeSlug)}
+                        className="qa-gold-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
+                      >
+                        <Compass className="h-3.5 w-3.5" />
+                        {dict.landing.featuredTour360Cta}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/etablissements/${encodeURIComponent(featured.slug)}`}
+                        className="qa-gold-btn inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
+                      >
+                        {dict.landing.featuredOpenCta}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    )}
                     {featured.primary3dSpace ? (
                       <Link
                         href={getPublic3DSpacePath(
@@ -258,7 +341,14 @@ export default async function HomePage({
                         <Box className="h-3.5 w-3.5 text-[#dfc084]" />
                         {dict.directory.open3dCta}
                       </Link>
-                    ) : null}
+                    ) : (
+                      <Link
+                        href={`/etablissements/${encodeURIComponent(featured.slug)}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15"
+                      >
+                        {dict.landing.featuredProfileCta}
+                      </Link>
+                    )}
                   </div>
                 </div>
               </div>
@@ -306,6 +396,79 @@ export default async function HomePage({
       </section>
 
       <main className="mx-auto max-w-6xl space-y-20 px-6 py-16">
+        {/* SECTION 1B : Démo Interactive en Direct — Atrium Lodge 360° */}
+        {showcaseTour ? (
+          <section
+            id="demo-lodge"
+            className="qa-obsidian-stage scroll-mt-24 space-y-6 overflow-hidden rounded-[2.25rem] border border-[#dfc084]/30 p-6 text-white shadow-2xl sm:p-9"
+          >
+            <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+              <div className="max-w-2xl space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-1 text-xs font-semibold text-emerald-200">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                    {dict.landing.lodgeDemoEyebrow}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1 text-xs font-medium text-[#ead098]">
+                    <MapPin className="h-3.5 w-3.5 text-[#dfc084]" />
+                    {showcaseTour.establishment.city},{' '}
+                    {showcaseTour.establishment.country} ·{' '}
+                    {showcaseTour.scenes.length}{' '}
+                    {dict.landing.lodgeDemoSpacesUnit}
+                  </span>
+                </div>
+
+                <h2 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                  {dict.landing.lodgeDemoTitle}
+                </h2>
+                <p className="text-sm leading-relaxed text-[#c6cfdc]">
+                  {dict.landing.lodgeDemoSubtitle}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href={getPublicMenuPath(showcaseTour.establishment.slug)}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-[#dfc084]/35 bg-[#dfc084]/12 px-4 py-2.5 text-xs font-semibold text-[#f3dfad] transition hover:bg-[#dfc084]/22"
+                >
+                  <UtensilsCrossed className="h-3.5 w-3.5 text-[#dfc084]" />
+                  {dict.landing.lodgeDemoMenuCta}
+                </Link>
+                <Link
+                  href={getPublicBookingPath(showcaseTour.establishment.slug)}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/8 px-4 py-2.5 text-xs font-semibold text-white transition hover:border-[#dfc084]/50 hover:bg-white/15"
+                >
+                  <CalendarCheck2 className="h-3.5 w-3.5 text-[#dfc084]" />
+                  {dict.landing.lodgeDemoBookingCta}
+                </Link>
+                <Link
+                  href={`/etablissements/${encodeURIComponent(showcaseTour.establishment.slug)}`}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-[#dce2ec] transition hover:bg-white/12 hover:text-white"
+                >
+                  {dict.landing.lodgeDemoProfileCta}
+                  <ArrowRight className="h-3.5 w-3.5 text-[#dfc084]" />
+                </Link>
+              </div>
+            </div>
+
+            <PublicTourViewer
+              establishment={showcaseTour.establishment}
+              tour={showcaseTour.tour}
+              scenes={showcaseTour.scenes}
+              hotspots={showcaseTour.hotspots}
+              labels={dict.publicTour}
+              typeLabel={showcaseTour.typeLabel}
+              embedded={true}
+              theme="dark"
+              scrollFriendly={true}
+              autoRotate={true}
+              hintText={dict.landing.lodgeDemoHint}
+              fullscreenHref={getPublicTourPath(showcaseTour.tour.qrCodeSlug)}
+              fullscreenLabel={dict.landing.lodgeDemoFullscreenCta}
+            />
+          </section>
+        ) : null}
+
         {/* SECTION 2 : Bento Showcase Asymétrique */}
         <section className="space-y-8">
           <div className="flex flex-wrap items-end justify-between gap-4">

@@ -44,6 +44,10 @@ interface PublicTourViewerProps {
   labels: Dictionary['publicTour'];
   typeLabel: string;
   embedded?: boolean;
+  theme?: 'light' | 'dark';
+  scrollFriendly?: boolean;
+  autoRotate?: boolean;
+  hintText?: string;
   fullscreenHref?: string;
   fullscreenLabel?: string;
 }
@@ -111,9 +115,15 @@ export function PublicTourViewer({
   labels,
   typeLabel,
   embedded = false,
+  theme = 'light',
+  scrollFriendly = false,
+  autoRotate = false,
+  hintText,
   fullscreenHref,
   fullscreenLabel,
 }: PublicTourViewerProps) {
+  const isDark = theme === 'dark';
+  const [hasInteracted, setHasInteracted] = useState(false);
   const [activeSceneId, setActiveSceneId] = useState<string>(
     () =>
       scenes.find((s) => s.id === tour.initialSceneId)?.id ??
@@ -170,14 +180,32 @@ export function PublicTourViewer({
     }
 
     async function boot() {
-      const [{ Viewer: PsvViewer }, { MarkersPlugin: PsvMarkersPlugin }] =
+      const [{ Viewer: PsvViewer }, { MarkersPlugin: PsvMarkersPlugin }, autorotateMod] =
         await Promise.all([
           import('@photo-sphere-viewer/core'),
           import('@photo-sphere-viewer/markers-plugin'),
+          autoRotate
+            ? import('@photo-sphere-viewer/autorotate-plugin')
+            : Promise.resolve(null),
         ]);
 
       if (cancelled || !containerRef.current) {
         return;
+      }
+
+      const plugins: Array<[unknown, Record<string, unknown>]> = [
+        [PsvMarkersPlugin, {}],
+      ];
+      if (autorotateMod) {
+        plugins.push([
+          autorotateMod.AutorotatePlugin,
+          {
+            autostartDelay: 1200,
+            autostartOnIdle: true,
+            autorotateSpeed: '0.5rpm',
+            autorotatePitch: 0,
+          },
+        ]);
       }
 
       instance = new PsvViewer({
@@ -185,8 +213,15 @@ export function PublicTourViewer({
         panorama: initialUrl!,
         defaultYaw: initialScene.initialYaw,
         defaultPitch: initialScene.initialPitch,
+        mousewheelCtrlKey: scrollFriendly,
         navbar: ['zoom', 'move', 'fullscreen'],
-        plugins: [[PsvMarkersPlugin, {}]],
+        lang: {
+          ctrlZoom: labels.ctrlZoomHint,
+          twoFingers: labels.twoFingersHint,
+          loading: labels.loadingText,
+          fullscreen: labels.fullscreenButton,
+        },
+        plugins: plugins as never,
       });
 
       const markersPlugin =
@@ -293,13 +328,26 @@ export function PublicTourViewer({
   const viewerStage = (
     <>
       {!activeScene ? (
-        <section className="rounded-3xl border border-[#e7dfd1] bg-white p-8 text-center text-sm text-[#5a6270]">
+        <section
+          className={`rounded-3xl border p-8 text-center text-sm ${
+            isDark
+              ? 'border-white/10 bg-white/[0.04] text-[#adb6c5]'
+              : 'border-[#e7dfd1] bg-white text-[#5a6270]'
+          }`}
+        >
           {labels.emptyScenes}
         </section>
       ) : (
         <>
           {/* Visionneuse immersive */}
-          <div className="relative overflow-hidden rounded-3xl border border-[#e7dfd1] bg-[#14181f] shadow-md">
+          <div
+            onPointerDown={() => setHasInteracted(true)}
+            className={`relative overflow-hidden rounded-3xl border ${
+              isDark
+                ? 'border-[#dfc084]/30 bg-[#0b0e14] shadow-2xl'
+                : 'border-[#e7dfd1] bg-[#14181f] shadow-md'
+            }`}
+          >
             {activeScene.fallbackUrl ? (
               <div
                 aria-hidden="true"
@@ -308,9 +356,16 @@ export function PublicTourViewer({
               />
             ) : null}
 
-            <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-full bg-[#14181f]/80 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
+            <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-full border border-white/15 bg-[#0b0e14]/80 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md">
               {activeScene.title}
             </div>
+
+            {hintText && !hasInteracted ? (
+              <div className="pointer-events-none absolute top-4 right-4 z-20 hidden items-center gap-1.5 rounded-full border border-[#dfc084]/35 bg-[#0b0e14]/80 px-3.5 py-1.5 text-xs font-medium text-[#ead098] backdrop-blur-md sm:inline-flex">
+                <Compass className="h-3.5 w-3.5 text-[#dfc084]" />
+                <span>{hintText}</span>
+              </div>
+            ) : null}
 
             <div
               ref={containerRef}
@@ -343,8 +398,18 @@ export function PublicTourViewer({
           </div>
 
           {/* Sélecteur des espaces */}
-          <section className="rounded-3xl border border-[#e7dfd1] bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-sm font-semibold text-[#14181f]">
+          <section
+            className={`rounded-3xl border p-5 ${
+              isDark
+                ? 'border-white/10 bg-white/[0.04] backdrop-blur-md'
+                : 'border-[#e7dfd1] bg-white shadow-sm'
+            }`}
+          >
+            <h2
+              className={`mb-3 text-sm font-semibold ${
+                isDark ? 'text-white' : 'text-[#14181f]'
+              }`}
+            >
               {labels.roomsTitle}
             </h2>
             <div className="flex gap-3 overflow-x-auto pb-1">
@@ -355,16 +420,25 @@ export function PublicTourViewer({
                     key={scene.id}
                     type="button"
                     onClick={() => {
+                      setHasInteracted(true);
                       setActiveInfoHotspot(null);
                       setActiveSceneId(scene.id);
                     }}
                     className={`flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl border text-left transition ${
-                      isCurrent
-                        ? 'border-[#14181f] ring-2 ring-[#b88a44]/60'
-                        : 'border-[#e7dfd1] hover:border-[#b88a44]'
+                      isDark
+                        ? isCurrent
+                          ? 'border-[#dfc084] bg-white/10 ring-2 ring-[#dfc084]/50'
+                          : 'border-white/12 bg-[#0b0e14]/70 hover:border-[#dfc084]/60'
+                        : isCurrent
+                          ? 'border-[#14181f] ring-2 ring-[#b88a44]/60'
+                          : 'border-[#e7dfd1] hover:border-[#b88a44]'
                     }`}
                   >
-                    <div className="h-20 w-full bg-[#14181f]/10">
+                    <div
+                      className={`h-20 w-full ${
+                        isDark ? 'bg-[#0b0e14]' : 'bg-[#14181f]/10'
+                      }`}
+                    >
                       {scene.thumbnailUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -375,7 +449,11 @@ export function PublicTourViewer({
                       ) : null}
                     </div>
                     <div className="p-2.5">
-                      <p className="truncate text-xs font-semibold text-[#14181f]">
+                      <p
+                        className={`truncate text-xs font-semibold ${
+                          isDark ? 'text-white' : 'text-[#14181f]'
+                        }`}
+                      >
                         {scene.title}
                       </p>
                     </div>
@@ -448,14 +526,26 @@ export function PublicTourViewer({
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-[#14181f]">{tour.title}</p>
+          <p
+            className={`text-sm font-semibold ${
+              isDark ? 'text-white' : 'text-[#14181f]'
+            }`}
+          >
+            {tour.title}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             {fullscreenHref && fullscreenLabel ? (
               <Link
                 href={fullscreenHref}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#e7dfd1] bg-white px-3 py-1.5 text-xs font-medium text-[#14181f] transition hover:border-[#b88a44] hover:bg-[#faf7f2]"
+                className={
+                  isDark
+                    ? 'qa-gold-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold'
+                    : 'inline-flex items-center gap-1.5 rounded-xl border border-[#e7dfd1] bg-white px-3 py-1.5 text-xs font-medium text-[#14181f] transition hover:border-[#b88a44] hover:bg-[#faf7f2]'
+                }
               >
-                <Compass className="h-3.5 w-3.5 text-[#b88a44]" />
+                <Compass
+                  className={`h-3.5 w-3.5 ${isDark ? 'text-[#0b0e14]' : 'text-[#b88a44]'}`}
+                />
                 {fullscreenLabel}
               </Link>
             ) : null}
@@ -463,12 +553,20 @@ export function PublicTourViewer({
             <button
               type="button"
               onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#e7dfd1] bg-white px-3 py-1.5 text-xs font-medium text-[#14181f] transition hover:bg-[#faf7f2]"
+              className={
+                isDark
+                  ? 'inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/15'
+                  : 'inline-flex items-center gap-1.5 rounded-xl border border-[#e7dfd1] bg-white px-3 py-1.5 text-xs font-medium text-[#14181f] transition hover:bg-[#faf7f2]'
+              }
             >
               {copied ? (
-                <Check className="h-3.5 w-3.5 text-[#176b54]" />
+                <Check
+                  className={`h-3.5 w-3.5 ${isDark ? 'text-emerald-300' : 'text-[#176b54]'}`}
+                />
               ) : (
-                <Share2 className="h-3.5 w-3.5 text-[#b88a44]" />
+                <Share2
+                  className={`h-3.5 w-3.5 ${isDark ? 'text-[#dfc084]' : 'text-[#b88a44]'}`}
+                />
               )}
               {copied ? labels.linkCopied : labels.shareButton}
             </button>
@@ -476,9 +574,15 @@ export function PublicTourViewer({
             <button
               type="button"
               onClick={() => setShowQrModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#14181f] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#232a36]"
+              className={
+                isDark
+                  ? 'inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/15'
+                  : 'inline-flex items-center gap-1.5 rounded-xl bg-[#14181f] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#232a36]'
+              }
             >
-              <QrCode className="h-3.5 w-3.5 text-[#d9b26f]" />
+              <QrCode
+                className={`h-3.5 w-3.5 ${isDark ? 'text-[#dfc084]' : 'text-[#d9b26f]'}`}
+              />
               {labels.qrButton}
             </button>
           </div>
