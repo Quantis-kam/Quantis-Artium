@@ -25,11 +25,47 @@ export const SAAS_PLAN_ORDER: readonly SubscriptionPlan[] = [
   'groupe',
 ] as const;
 
+export type PublicOfferId = 'monthly' | 'quarterly' | 'annual' | 'lifetime';
+
+export interface PublicPricingOffer {
+  id: PublicOfferId;
+  priceMinor: number;
+  currency: CurrencyCode;
+  highlighted: boolean;
+}
+
+export const PUBLIC_PRICING_OFFERS: readonly PublicPricingOffer[] = [
+  {
+    id: 'monthly',
+    priceMinor: 29900,
+    currency: 'XOF',
+    highlighted: false,
+  },
+  {
+    id: 'quarterly',
+    priceMinor: 84900,
+    currency: 'XOF',
+    highlighted: false,
+  },
+  {
+    id: 'annual',
+    priceMinor: 299999,
+    currency: 'XOF',
+    highlighted: true,
+  },
+  {
+    id: 'lifetime',
+    priceMinor: 499999,
+    currency: 'XOF',
+    highlighted: false,
+  },
+] as const;
+
 export const SAAS_PLANS: Record<SubscriptionPlan, SaaSPlanDefinition> = {
   essentiel: {
     id: 'essentiel',
-    monthlyPriceMinor: 29000,
-    annualPriceMinor: 290000,
+    monthlyPriceMinor: 25000,
+    annualPriceMinor: 250000,
     currency: 'XOF',
     whiteLabelEnabled: false,
     publicApiEnabled: false,
@@ -41,8 +77,8 @@ export const SAAS_PLANS: Record<SubscriptionPlan, SaaSPlanDefinition> = {
   },
   pro: {
     id: 'pro',
-    monthlyPriceMinor: 59000,
-    annualPriceMinor: 590000,
+    monthlyPriceMinor: 29900,
+    annualPriceMinor: 299999,
     currency: 'XOF',
     whiteLabelEnabled: false,
     publicApiEnabled: false,
@@ -54,8 +90,8 @@ export const SAAS_PLANS: Record<SubscriptionPlan, SaaSPlanDefinition> = {
   },
   premium_3d: {
     id: 'premium_3d',
-    monthlyPriceMinor: 119000,
-    annualPriceMinor: 1190000,
+    monthlyPriceMinor: 29900,
+    annualPriceMinor: 299999,
     currency: 'XOF',
     whiteLabelEnabled: true,
     publicApiEnabled: true,
@@ -67,8 +103,8 @@ export const SAAS_PLANS: Record<SubscriptionPlan, SaaSPlanDefinition> = {
   },
   groupe: {
     id: 'groupe',
-    monthlyPriceMinor: 249000,
-    annualPriceMinor: 2490000,
+    monthlyPriceMinor: 49900,
+    annualPriceMinor: 499999,
     currency: 'XOF',
     whiteLabelEnabled: true,
     publicApiEnabled: true,

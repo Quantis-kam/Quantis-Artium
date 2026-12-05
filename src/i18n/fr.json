@@ -1800,12 +1800,64 @@
     "directoryEyebrow": "Catalogue vérifié en temps réel",
     "directoryTitle": "Explorez les hôtels et restaurants partenaires",
     "directorySubtitle": "Comparez les atmosphères en 360° ou 3D, consultez les cartes et réservez sans intermédiaire.",
-    "pricingEyebrow": "Tarification transparente · FCFA / mois",
-    "pricingTitle": "Des forfaits pensés pour grandir avec votre établissement.",
-    "pricingSubtitle": "Démarrez avec votre visite 360° et évoluez en libre-service vers le Studio 3D, la marque blanche et le mode Groupe.",
+    "pricingEyebrow": "Une offre unique tout inclus · Zéro commission",
+    "pricingTitle": "Un tarif simple et accessible, au rythme qui vous convient.",
+    "pricingSubtitle": "Toutes les formules débloquent la plateforme complète : visite 360° HD, Studio 3D, carte QR code, réservations directes et paiement Mobile Money.",
     "pricingRecommendedBadge": "Le plus choisi",
-    "pricingStartCta": "Créer mon espace",
+    "pricingLifetimeBadge": "Paiement unique",
+    "pricingStartCta": "Demander une démo",
     "pricingWorkspaceCta": "Gérer mon forfait",
+    "pricingChooseOfferCta": "Choisir cette formule",
+    "pricingOffers": {
+      "monthly": {
+        "title": "Mensuel",
+        "suffix": "/ mois",
+        "equivalent": "Sans engagement longue durée",
+        "description": "Idéal pour démarrer rapidement et mesurer vos premières réservations directes.",
+        "features": [
+          "Visite virtuelle 360° HD illimitée",
+          "Carte digitale QR code & commandes",
+          "Réservations directes (0 % commission)",
+          "Paiement Mobile Money & suivi cuisine"
+        ]
+      },
+      "quarterly": {
+        "title": "Trimestriel",
+        "suffix": "/ trimestre",
+        "equivalent": "Soit 28 300 FCFA / mois",
+        "description": "Un trimestre complet pour installer votre vitrine 360° et fidéliser vos clients.",
+        "features": [
+          "Plateforme complète 360° + Maquettes 3D",
+          "QR codes prêts à imprimer (tables & accueil)",
+          "Réservations directes, carte QR & livraisons",
+          "Support WhatsApp prioritaire inclus"
+        ]
+      },
+      "annual": {
+        "title": "Annuel",
+        "suffix": "/ an",
+        "equivalent": "Soit 25 000 FCFA / mois · Économisez ~59 000 F",
+        "description": "L'abonnement tout inclus pensé pour les hôtels et restaurants toute l'année.",
+        "features": [
+          "Accès complet 360°, Studio 3D & marque blanche",
+          "Capture 360° accompagnée au démarrage",
+          "Mises à jour de la carte & support prioritaire",
+          "Tableau de bord KPI, stocks, caisse & fidélité"
+        ]
+      },
+      "lifetime": {
+        "title": "Licence à vie",
+        "suffix": "à vie",
+        "equivalent": "Payez une seule fois · Zéro renouvellement",
+        "description": "Rentabilisé en moins de 20 mois : votre établissement équipé définitivement.",
+        "features": [
+          "Toutes les fonctionnalités actuelles & futures",
+          "Visites 360° HD, Studio 3D, marque blanche & API",
+          "Déploiement prioritaire sur site au Burkina Faso",
+          "Aucun abonnement mensuel ou annuel à payer"
+        ]
+      }
+    },
     "journeyStep1Num": "01",
     "journeyStep1Title": "Immersion 360° & 3D",
     "journeyStep1Desc": "Visitez chaque salle, terrasse ou suite en haute définition",

@@ -370,7 +370,7 @@ describe('Phase 6 Module 6.3 — API publique développeurs, Marque blanche & Ab
     expect(upgradeJson.overview.subscription.plan).toBe('groupe');
     expect(upgradeJson.overview.subscription.billingCycle).toBe('annual');
     expect(upgradeJson.overview.subscription.effectivePeriodPriceMinor).toBe(
-      2490000
+      SAAS_PLANS.groupe.annualPriceMinor
     );
     expect(upgradeJson.overview.subscription.whiteLabelEnabled).toBe(true);
     expect(upgradeJson.overview.subscription.publicApiEnabled).toBe(true);

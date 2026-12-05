@@ -36,7 +36,7 @@ import {
   toInitialFilterState,
 } from '@/lib/directory/schemas';
 import { formatMoney } from '@/lib/money';
-import { SAAS_PLAN_ORDER, SAAS_PLANS } from '@/lib/platform/plans';
+import { PUBLIC_PRICING_OFFERS } from '@/lib/platform/plans';
 import {
   getPublic3DSpacePath,
   getPublicBookingPath,
@@ -605,8 +605,11 @@ export default async function HomePage({
           />
         </section>
 
-        {/* SECTION 4 : Grille Tarifaire SaaS */}
-        <section className="qa-luxury-card space-y-8 rounded-[2rem] p-7 sm:p-10">
+        {/* SECTION 4 : Grille Tarifaire — Offre unique tout inclus */}
+        <section
+          id="tarifs"
+          className="qa-luxury-card scroll-mt-24 space-y-8 rounded-[2rem] p-7 sm:p-10"
+        >
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl space-y-2">
               <p className="text-xs font-semibold tracking-widest text-[#8b6429] uppercase">
@@ -621,7 +624,7 @@ export default async function HomePage({
             </div>
 
             <Link
-              href={session ? '/espace/plateforme' : '/inscription'}
+              href={session ? '/espace/plateforme' : '/demande-capture'}
               className="qa-ink-btn inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-xs font-semibold"
             >
               {session
@@ -632,48 +635,66 @@ export default async function HomePage({
           </div>
 
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-            {SAAS_PLAN_ORDER.map((planId) => {
-              const def = SAAS_PLANS[planId];
-              const isHighlighted = planId === 'premium_3d';
-              const pLabels = dict.platformWorkspace;
+            {PUBLIC_PRICING_OFFERS.map((offer) => {
+              const copy = dict.landing.pricingOffers[offer.id];
+              const isHighlighted = offer.highlighted;
+              const isLifetime = offer.id === 'lifetime';
 
               return (
                 <div
-                  key={planId}
-                  className={`flex flex-col justify-between rounded-3xl border p-6 transition ${
+                  key={offer.id}
+                  className={`flex flex-col justify-between gap-6 rounded-3xl border p-6 transition ${
                     isHighlighted
-                      ? 'qa-obsidian-stage border-[#dfc084]/50 text-white shadow-xl'
-                      : 'border-[#e5dccb] bg-[#faf7f2]/80 text-[#12161f] hover:border-[#cfb07a]'
+                      ? 'qa-obsidian-stage border-[#dfc084]/55 text-white shadow-xl'
+                      : isLifetime
+                        ? 'border-[#cfb07a] bg-gradient-to-b from-[#fcf6ea] to-[#faf7f2] text-[#12161f] shadow-md'
+                        : 'border-[#e5dccb] bg-[#faf7f2]/80 text-[#12161f] hover:border-[#cfb07a]'
                   }`}
                 >
                   <div className="space-y-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="font-display text-xl font-bold">
-                        {pLabels.planTitles[planId]}
+                        {copy.title}
                       </h3>
                       {isHighlighted ? (
                         <span className="rounded-full bg-[#dfc084] px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#0b0e14] uppercase">
                           {dict.landing.pricingRecommendedBadge}
                         </span>
+                      ) : isLifetime ? (
+                        <span className="rounded-full bg-[#12161f] px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#dfc084] uppercase">
+                          {dict.landing.pricingLifetimeBadge}
+                        </span>
                       ) : null}
                     </div>
+
                     <p
                       className={`text-xs leading-relaxed ${
                         isHighlighted ? 'text-[#c6cfdc]' : 'text-[#565e6d]'
                       }`}
                     >
-                      {pLabels.planDescriptions[planId]}
+                      {copy.description}
                     </p>
-                    <p className="qa-tabular pt-1 text-2xl font-bold">
-                      {formatMoney(def.monthlyPriceMinor, def.currency)}{' '}
-                      <span
-                        className={`text-xs font-normal ${
-                          isHighlighted ? 'text-[#adb6c5]' : 'text-[#565e6d]'
+
+                    <div className="pt-1">
+                      <p className="qa-tabular text-2xl font-bold">
+                        {formatMoney(offer.priceMinor, offer.currency)}{' '}
+                        <span
+                          className={`text-xs font-normal ${
+                            isHighlighted ? 'text-[#adb6c5]' : 'text-[#565e6d]'
+                          }`}
+                        >
+                          {copy.suffix}
+                        </span>
+                      </p>
+                      <p
+                        className={`mt-1 text-[11px] font-medium ${
+                          isHighlighted ? 'text-[#ead098]' : 'text-[#8b6429]'
                         }`}
                       >
-                        {pLabels.perMonthSuffix}
-                      </span>
-                    </p>
+                        {copy.equivalent}
+                      </p>
+                    </div>
+
                     <ul
                       className={`space-y-2 border-t pt-4 text-xs ${
                         isHighlighted
@@ -681,52 +702,26 @@ export default async function HomePage({
                           : 'border-[#e5dccb] text-[#3b424f]'
                       }`}
                     >
-                      <li className="flex items-center gap-2">
-                        <Check className="h-3.5 w-3.5 shrink-0 text-[#dfc084]" />
-                        {def.tourLimit === null
-                          ? pLabels.featureToursUnlimited
-                          : `${pLabels.featureToursLimitPrefix} ${def.tourLimit} ${pLabels.featureToursLimitSuffix}`}
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            def.space3dLimit === 0
-                              ? 'opacity-35'
-                              : 'text-[#dfc084]'
-                          }`}
-                        />
-                        {def.space3dLimit === null
-                          ? pLabels.featureSpacesUnlimited
-                          : def.space3dLimit === 0
-                            ? pLabels.featureNoSpaces
-                            : `${pLabels.featureSpacesPrefix} ${def.space3dLimit} ${pLabels.featureSpacesSuffix}`}
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            def.whiteLabelEnabled
-                              ? 'text-[#dfc084]'
-                              : 'opacity-35'
-                          }`}
-                        />
-                        {def.whiteLabelEnabled
-                          ? pLabels.featureWhiteLabelIncluded
-                          : pLabels.featureWhiteLabelNotIncluded}
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            def.multiEstablishmentEnabled
-                              ? 'text-[#dfc084]'
-                              : 'opacity-35'
-                          }`}
-                        />
-                        {def.multiEstablishmentEnabled
-                          ? pLabels.featureMultiEstablishmentIncluded
-                          : pLabels.featureMultiEstablishmentNotIncluded}
-                      </li>
+                      {copy.features.map((feature) => (
+                        <li key={feature} className="flex items-start gap-2">
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#dfc084]" />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
                     </ul>
                   </div>
+
+                  <Link
+                    href={session ? '/espace/plateforme' : '/demande-capture'}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
+                      isHighlighted
+                        ? 'qa-gold-btn'
+                        : 'border border-[#d8cbb5] bg-white text-[#12161f] hover:border-[#b88a44] hover:bg-[#fcf6ea]'
+                    }`}
+                  >
+                    {dict.landing.pricingChooseOfferCta}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
               );
             })}
