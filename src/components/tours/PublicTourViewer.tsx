@@ -63,18 +63,17 @@ function escapeHtml(raw: string): string {
 
 function selectProgressiveUrl(scene: SerializedSceneView): string | null {
   if (typeof window === 'undefined') {
-    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
+    return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
   }
   const nav = navigator as Navigator & {
     connection?: { saveData?: boolean; effectiveType?: string };
   };
-  const slowOrMobile =
+  const isVerySlowConnection =
     Boolean(nav.connection?.saveData) ||
-    nav.connection?.effectiveType === '2g' ||
-    nav.connection?.effectiveType === '3g' ||
-    window.innerWidth < 768;
+    nav.connection?.effectiveType === 'slow-2g' ||
+    nav.connection?.effectiveType === '2g';
 
-  if (slowOrMobile) {
+  if (isVerySlowConnection) {
     return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
   }
   return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
@@ -152,19 +151,65 @@ export function PublicTourViewer({
   const viewerRef = useRef<Viewer | null>(null);
   const markersPluginRef = useRef<MarkersPlugin | null>(null);
   const loadedSceneIdRef = useRef<string | null>(null);
+  const lastMarkerActivationRef = useRef<{ id: string; at: number } | null>(null);
 
   const hotspotsRef = useRef(activeSceneHotspots);
   hotspotsRef.current = activeSceneHotspots;
 
   const handlersRef = useRef({
-    navigate: (sceneId: string) => {
-      setActiveInfoHotspot(null);
-      setActiveSceneId(sceneId);
-    },
-    showInfo: (hotspot: SerializedHotspotView) => {
-      setActiveInfoHotspot(hotspot);
+    activate: (hotspot: SerializedHotspotView) => {
+      const now = Date.now();
+      const prev = lastMarkerActivationRef.current;
+      if (prev && prev.id === hotspot.id && now - prev.at < 400) {
+        return;
+      }
+      lastMarkerActivationRef.current = { id: hotspot.id, at: now };
+      setHasInteracted(true);
+      if (hotspot.kind === 'navigation' && hotspot.targetSceneId) {
+        setActiveInfoHotspot(null);
+        setActiveSceneId(hotspot.targetSceneId);
+      } else {
+        setActiveInfoHotspot(hotspot);
+      }
     },
   });
+
+  function buildMarkerConfig(h: SerializedHotspotView): MarkerConfig {
+    const element = buildPublicPinElement(h.kind, h.label);
+    let touchStart: { x: number; y: number } | null = null;
+    element.addEventListener(
+      'touchstart',
+      (event) => {
+        const t = event.touches[0];
+        touchStart = t ? { x: t.clientX, y: t.clientY } : null;
+      },
+      { passive: true }
+    );
+    element.addEventListener('touchend', (event) => {
+      if (!touchStart) {
+        return;
+      }
+      const t = event.changedTouches[0];
+      const moved = t
+        ? Math.hypot(t.clientX - touchStart.x, t.clientY - touchStart.y)
+        : 999;
+      touchStart = null;
+      if (moved <= 20) {
+        handlersRef.current.activate(h);
+      }
+    });
+    element.addEventListener('click', (event) => {
+      event.stopPropagation();
+      handlersRef.current.activate(h);
+    });
+
+    return {
+      id: h.id,
+      position: { yaw: h.yaw, pitch: h.pitch },
+      element,
+      tooltip: { content: escapeHtml(h.label), position: 'top center' },
+    };
+  }
 
   useEffect(() => {
     if (!containerRef.current || !activeScene || viewerRef.current) {
@@ -208,11 +253,17 @@ export function PublicTourViewer({
         ]);
       }
 
+      const isPortraitMobile =
+        typeof window !== 'undefined' &&
+        window.innerWidth < 640 &&
+        window.innerHeight > window.innerWidth;
+
       instance = new PsvViewer({
         container: containerRef.current,
         panorama: initialUrl!,
         defaultYaw: initialScene.initialYaw,
         defaultPitch: initialScene.initialPitch,
+        defaultZoomLvl: isPortraitMobile ? 45 : 35,
         mousewheelCtrlKey: scrollFriendly,
         navbar: ['zoom', 'move', 'fullscreen'],
         lang: {
@@ -231,13 +282,8 @@ export function PublicTourViewer({
         const matched = hotspotsRef.current.find(
           (h) => h.id === event.marker.id
         );
-        if (!matched) {
-          return;
-        }
-        if (matched.kind === 'navigation' && matched.targetSceneId) {
-          handlersRef.current.navigate(matched.targetSceneId);
-        } else {
-          handlersRef.current.showInfo(matched);
+        if (matched) {
+          handlersRef.current.activate(matched);
         }
       });
 
@@ -245,13 +291,7 @@ export function PublicTourViewer({
       markersPluginRef.current = markersPlugin;
       loadedSceneIdRef.current = initialScene.id;
 
-      const initialMarkers: MarkerConfig[] = hotspotsRef.current.map((h) => ({
-        id: h.id,
-        position: { yaw: h.yaw, pitch: h.pitch },
-        element: buildPublicPinElement(h.kind, h.label),
-        tooltip: { content: escapeHtml(h.label), position: 'top center' },
-      }));
-      markersPlugin.setMarkers(initialMarkers);
+      markersPlugin.setMarkers(hotspotsRef.current.map(buildMarkerConfig));
     }
 
     void boot();
@@ -281,34 +321,35 @@ export function PublicTourViewer({
       return;
     }
 
+    const isPortraitMobile =
+      typeof window !== 'undefined' &&
+      window.innerWidth < 640 &&
+      window.innerHeight > window.innerWidth;
     loadedSceneIdRef.current = activeScene.id;
-    void viewer.setPanorama(nextUrl, {
-      position: {
-        yaw: activeScene.initialYaw,
-        pitch: activeScene.initialPitch,
-      },
-      transition: {
-        speed: 900,
-        rotation: true,
-        effect: 'fade',
-      },
-      showLoader: true,
-    });
+    markersPluginRef.current?.clearMarkers();
+    void viewer
+      .setPanorama(nextUrl, {
+        position: {
+          yaw: activeScene.initialYaw,
+          pitch: activeScene.initialPitch,
+        },
+        zoom: isPortraitMobile ? 45 : 35,
+        transition: {
+          speed: 900,
+          rotation: true,
+          effect: 'fade',
+        },
+        showLoader: true,
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (loadedSceneIdRef.current === activeScene.id) {
+          markersPluginRef.current?.setMarkers(
+            hotspotsRef.current.map(buildMarkerConfig)
+          );
+        }
+      });
   }, [activeScene]);
-
-  useEffect(() => {
-    const markersPlugin = markersPluginRef.current;
-    if (!markersPlugin) {
-      return;
-    }
-    const nextMarkers: MarkerConfig[] = activeSceneHotspots.map((h) => ({
-      id: h.id,
-      position: { yaw: h.yaw, pitch: h.pitch },
-      element: buildPublicPinElement(h.kind, h.label),
-      tooltip: { content: escapeHtml(h.label), position: 'top center' },
-    }));
-    markersPlugin.setMarkers(nextMarkers);
-  }, [activeSceneHotspots]);
 
   async function handleCopyShareLink() {
     if (typeof window === 'undefined' || !navigator.clipboard) {

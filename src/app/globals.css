@@ -195,7 +195,8 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
+  min-height: 36px;
+  padding: 8px 14px;
   border-radius: 9999px;
   border: 1.5px solid rgba(255, 255, 255, 0.92);
   background: rgba(11, 14, 20, 0.88);
@@ -207,6 +208,8 @@ textarea:focus {
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
   cursor: pointer;
   white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: transform 160ms ease, background-color 160ms ease;
 }
 
@@ -455,6 +458,8 @@ textarea:focus {
   width: 64px;
   height: 64px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 .qa-bubble__img {
   position: absolute;
@@ -524,9 +529,11 @@ textarea:focus {
 .qa-dot {
   position: relative;
   display: block;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 .qa-dot__core {
   position: absolute;

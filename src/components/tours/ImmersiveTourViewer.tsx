@@ -57,18 +57,17 @@ const ARROW_SVG =
 
 function selectProgressiveUrl(scene: SerializedSceneView): string | null {
   if (typeof window === 'undefined') {
-    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
+    return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
   }
   const nav = navigator as Navigator & {
     connection?: { saveData?: boolean; effectiveType?: string };
   };
-  const slowOrMobile =
+  const isVerySlowConnection =
     Boolean(nav.connection?.saveData) ||
-    nav.connection?.effectiveType === '2g' ||
-    nav.connection?.effectiveType === '3g' ||
-    window.innerWidth < 768;
+    nav.connection?.effectiveType === 'slow-2g' ||
+    nav.connection?.effectiveType === '2g';
 
-  if (slowOrMobile) {
+  if (isVerySlowConnection) {
     return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
   }
   return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
@@ -204,11 +203,30 @@ export function ImmersiveTourViewer({
   const stereoRef = useRef<StereoPlugin | null>(null);
   const loadedSceneIdRef = useRef<string | null>(null);
   const navigatingRef = useRef(false);
+  const lastMarkerActivationRef = useRef<{ id: string; at: number } | null>(null);
 
   const hotspotsRef = useRef(activeHotspots);
   hotspotsRef.current = activeHotspots;
   const scenesByIdRef = useRef(scenesById);
   scenesByIdRef.current = scenesById;
+
+  const activateHotspot = useCallback((h: SerializedHotspotView) => {
+    const now = Date.now();
+    const prev = lastMarkerActivationRef.current;
+    if (prev && prev.id === h.id && now - prev.at < 400) {
+      return;
+    }
+    lastMarkerActivationRef.current = { id: h.id, at: now };
+
+    if (h.kind === 'navigation' && h.targetSceneId && scenesByIdRef.current.has(h.targetSceneId)) {
+      void goToSceneRef.current(h.targetSceneId, { yaw: h.yaw, pitch: h.pitch });
+    } else {
+      setActiveInfo(h);
+    }
+  }, []);
+
+  const activateHotspotRef = useRef(activateHotspot);
+  activateHotspotRef.current = activateHotspot;
 
   const buildMarkers = useCallback((list: SerializedHotspotView[]): MarkerConfig[] => {
     return list.map((h) => {
@@ -217,15 +235,35 @@ export function ImmersiveTourViewer({
       const element = isNav
         ? buildNavigationBubble(h.label, target.thumbnailUrl)
         : buildInfoDot(h.kind, h.label);
-      // Clic géré directement sur l'élément (plus fiable que l'événement du plugin)
-      element.addEventListener('click', (event) => {
-        event.stopPropagation();
-        if (isNav && h.targetSceneId) {
-          void goToSceneRef.current(h.targetSceneId, { yaw: h.yaw, pitch: h.pitch });
-        } else {
-          setActiveInfo(h);
+
+      // Gestion tactile fiable sur mobile (tolérance pouce 20 px) + clic souris / clavier
+      let touchStart: { x: number; y: number } | null = null;
+      element.addEventListener(
+        'touchstart',
+        (event) => {
+          const t = event.touches[0];
+          touchStart = t ? { x: t.clientX, y: t.clientY } : null;
+        },
+        { passive: true }
+      );
+      element.addEventListener('touchend', (event) => {
+        if (!touchStart) {
+          return;
+        }
+        const t = event.changedTouches[0];
+        const moved = t
+          ? Math.hypot(t.clientX - touchStart.x, t.clientY - touchStart.y)
+          : 999;
+        touchStart = null;
+        if (moved <= 20) {
+          activateHotspotRef.current(h);
         }
       });
+      element.addEventListener('click', (event) => {
+        event.stopPropagation();
+        activateHotspotRef.current(h);
+      });
+
       return {
         id: h.id,
         position: { yaw: h.yaw, pitch: h.pitch },
@@ -239,21 +277,26 @@ export function ImmersiveTourViewer({
   /** Effet « on avance » : la caméra se tourne et zoome vers la porte, puis on change d'espace. */
   const goToScene = useCallback(
     async (sceneId: string, from?: { yaw: number; pitch: number }) => {
+      if (navigatingRef.current) {
+        return;
+      }
       const viewer = viewerRef.current;
       setActiveInfo(null);
-      if (viewer && from && !navigatingRef.current) {
+      autorotateRef.current?.stop();
+      if (viewer && from) {
         navigatingRef.current = true;
         try {
           await viewer.animate({
             yaw: from.yaw,
             pitch: Math.max(-0.35, Math.min(0.2, from.pitch)),
-            zoom: Math.min(80, viewer.getZoomLevel() + 30),
+            zoom: Math.min(80, viewer.getZoomLevel() + 28),
             speed: 900,
           });
         } catch {
           // animation interrompue par l'utilisateur : on continue
+        } finally {
+          navigatingRef.current = false;
         }
-        navigatingRef.current = false;
       }
       setActiveSceneId(sceneId);
     },
@@ -289,12 +332,17 @@ export function ImmersiveTourViewer({
         return;
       }
 
+      const isPortraitMobile =
+        typeof window !== 'undefined' &&
+        window.innerWidth < 640 &&
+        window.innerHeight > window.innerWidth;
+
       instance = new core.Viewer({
         container: containerRef.current,
         panorama: firstUrl!,
         defaultYaw: firstScene.initialYaw,
         defaultPitch: firstScene.initialPitch,
-        defaultZoomLvl: 30,
+        defaultZoomLvl: isPortraitMobile ? 45 : 30,
         navbar: false,
         loadingTxt: '',
         mousewheelCtrlKey: false,
@@ -320,6 +368,13 @@ export function ImmersiveTourViewer({
       const autorotate = instance.getPlugin<AutorotatePlugin>(autorotateMod.AutorotatePlugin);
       const gyro = instance.getPlugin<GyroscopePlugin>(gyroMod.GyroscopePlugin);
       const stereo = instance.getPlugin<StereoPlugin>(stereoMod.StereoPlugin);
+
+      markers.addEventListener('select-marker', (event) => {
+        const matched = hotspotsRef.current.find((h) => h.id === event.marker.id);
+        if (matched) {
+          activateHotspotRef.current(matched);
+        }
+      });
 
       autorotate.addEventListener('autorotate', (e) => {
         setAutorotating((e as unknown as { autorotateEnabled: boolean }).autorotateEnabled);
@@ -373,17 +428,24 @@ export function ImmersiveTourViewer({
     if (!url) {
       return;
     }
+    const isPortraitMobile =
+      typeof window !== 'undefined' &&
+      window.innerWidth < 640 &&
+      window.innerHeight > window.innerWidth;
     loadedSceneIdRef.current = activeScene.id;
     markersRef.current?.clearMarkers();
     void viewer
       .setPanorama(url, {
         position: { yaw: activeScene.initialYaw, pitch: activeScene.initialPitch },
-        zoom: 30,
-        transition: { speed: 1100, rotation: false, effect: 'fade' },
+        zoom: isPortraitMobile ? 45 : 30,
+        transition: { speed: 950, rotation: false, effect: 'fade' },
         showLoader: false,
       })
-      .then(() => {
-        markersRef.current?.setMarkers(buildMarkers(hotspotsRef.current));
+      .catch(() => undefined)
+      .finally(() => {
+        if (loadedSceneIdRef.current === activeScene.id) {
+          markersRef.current?.setMarkers(buildMarkers(hotspotsRef.current));
+        }
       });
   }, [activeScene, buildMarkers]);
 
