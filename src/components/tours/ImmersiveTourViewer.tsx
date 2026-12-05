@@ -33,6 +33,13 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RoomCategory } from '@/db/schema/enums';
 import type { Dictionary } from '@/i18n';
+import {
+  getFallbackPanoramaUrls,
+  getInitialPanoramaUrl,
+  isPortraitMobileViewport,
+  prepareSafeHdPanorama,
+  shouldUpgradeToFullHd,
+} from '@/lib/media/progressive-panorama';
 import type { PublicEstablishmentDisplay } from './PublicTourViewer';
 import type { SerializedSceneView } from './SceneUploadManager';
 import type { SerializedHotspotView } from './TourEditor360';
@@ -54,24 +61,6 @@ type CategoryFilter = RoomCategory | 'all';
 
 const ARROW_SVG =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
-
-function selectProgressiveUrl(scene: SerializedSceneView): string | null {
-  if (typeof window === 'undefined') {
-    return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
-  }
-  const nav = navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
-  };
-  const isVerySlowConnection =
-    Boolean(nav.connection?.saveData) ||
-    nav.connection?.effectiveType === 'slow-2g' ||
-    nav.connection?.effectiveType === '2g';
-
-  if (isVerySlowConnection) {
-    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
-  }
-  return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
-}
 
 function initialsOf(name: string): string {
   const words = name
@@ -202,6 +191,7 @@ export function ImmersiveTourViewer({
   const gyroRef = useRef<GyroscopePlugin | null>(null);
   const stereoRef = useRef<StereoPlugin | null>(null);
   const loadedSceneIdRef = useRef<string | null>(null);
+  const hdAbortRef = useRef<AbortController | null>(null);
   const navigatingRef = useRef(false);
   const lastMarkerActivationRef = useRef<{ id: string; at: number } | null>(null);
 
@@ -306,16 +296,83 @@ export function ImmersiveTourViewer({
   const goToSceneRef = useRef(goToScene);
   goToSceneRef.current = goToScene;
 
+  const loadSceneProgressive = useCallback(
+    async (
+      viewer: Viewer,
+      scene: SerializedSceneView,
+      withTransition: boolean
+    ) => {
+      hdAbortRef.current?.abort();
+      const initialUrl = getInitialPanoramaUrl(scene);
+      if (!initialUrl) {
+        return;
+      }
+      const candidates = [initialUrl, ...getFallbackPanoramaUrls(scene, initialUrl)];
+      const zoom = isPortraitMobileViewport() ? 45 : 30;
+
+      let loadedUrl: string | null = null;
+      for (const candidateUrl of candidates) {
+        if (loadedSceneIdRef.current !== scene.id) {
+          return;
+        }
+        try {
+          viewer.hideError();
+          await viewer.setPanorama(candidateUrl, {
+            position: { yaw: scene.initialYaw, pitch: scene.initialPitch },
+            zoom,
+            transition: withTransition
+              ? { speed: 950, rotation: false, effect: 'fade' }
+              : false,
+            showLoader: false,
+          });
+          viewer.hideError();
+          loadedUrl = candidateUrl;
+          break;
+        } catch {
+          // Repli automatique sur l'image plus légère
+        }
+      }
+
+      if (loadedSceneIdRef.current !== scene.id) {
+        return;
+      }
+      markersRef.current?.setMarkers(buildMarkers(hotspotsRef.current));
+
+      if (!loadedUrl || !shouldUpgradeToFullHd(scene, loadedUrl) || !scene.fullUrl) {
+        return;
+      }
+
+      const controller = new AbortController();
+      hdAbortRef.current = controller;
+      const prepared = await prepareSafeHdPanorama(scene.fullUrl, controller.signal);
+      if (!prepared) {
+        return;
+      }
+      try {
+        if (controller.signal.aborted || loadedSceneIdRef.current !== scene.id) {
+          return;
+        }
+        await viewer.setPanorama(prepared.url, {
+          position: viewer.getPosition(),
+          zoom: viewer.getZoomLevel(),
+          transition: false,
+          showLoader: false,
+        });
+      } catch {
+        // Conserver silencieusement l'aperçu 2K déjà affiché
+      } finally {
+        prepared.revoke();
+      }
+    },
+    [buildMarkers]
+  );
+
   // Initialisation de la visionneuse (une seule fois)
   useEffect(() => {
     if (!containerRef.current || !activeScene || viewerRef.current) {
       return;
     }
     const firstScene = activeScene;
-    const firstUrl = selectProgressiveUrl(firstScene);
-    if (!firstUrl) {
-      return;
-    }
 
     let cancelled = false;
     let instance: Viewer | null = null;
@@ -332,22 +389,21 @@ export function ImmersiveTourViewer({
         return;
       }
 
-      const isPortraitMobile =
-        typeof window !== 'undefined' &&
-        window.innerWidth < 640 &&
-        window.innerHeight > window.innerWidth;
-
       instance = new core.Viewer({
         container: containerRef.current,
-        panorama: firstUrl!,
+        adapter: [core.EquirectangularAdapter, { useXmpData: false }],
         defaultYaw: firstScene.initialYaw,
         defaultPitch: firstScene.initialPitch,
-        defaultZoomLvl: isPortraitMobile ? 45 : 30,
+        defaultZoomLvl: isPortraitMobileViewport() ? 45 : 30,
         navbar: false,
         loadingTxt: '',
         mousewheelCtrlKey: false,
         touchmoveTwoFingers: false,
         moveInertia: true,
+        lang: {
+          loadError: labels.loadError,
+          loading: labels.loadingText,
+        },
         plugins: [
           [markersMod.MarkersPlugin, {}],
           [
@@ -389,7 +445,8 @@ export function ImmersiveTourViewer({
       gyroRef.current = gyro;
       stereoRef.current = stereo;
       loadedSceneIdRef.current = firstScene.id;
-      markers.setMarkers(buildMarkers(hotspotsRef.current));
+
+      void loadSceneProgressive(instance, firstScene, false);
 
       gyro
         .isSupported()
@@ -407,6 +464,8 @@ export function ImmersiveTourViewer({
 
     return () => {
       cancelled = true;
+      hdAbortRef.current?.abort();
+      hdAbortRef.current = null;
       instance?.destroy();
       viewerRef.current = null;
       markersRef.current = null;
@@ -424,30 +483,10 @@ export function ImmersiveTourViewer({
     if (!viewer || !activeScene || loadedSceneIdRef.current === activeScene.id) {
       return;
     }
-    const url = selectProgressiveUrl(activeScene);
-    if (!url) {
-      return;
-    }
-    const isPortraitMobile =
-      typeof window !== 'undefined' &&
-      window.innerWidth < 640 &&
-      window.innerHeight > window.innerWidth;
     loadedSceneIdRef.current = activeScene.id;
     markersRef.current?.clearMarkers();
-    void viewer
-      .setPanorama(url, {
-        position: { yaw: activeScene.initialYaw, pitch: activeScene.initialPitch },
-        zoom: isPortraitMobile ? 45 : 30,
-        transition: { speed: 950, rotation: false, effect: 'fade' },
-        showLoader: false,
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (loadedSceneIdRef.current === activeScene.id) {
-          markersRef.current?.setMarkers(buildMarkers(hotspotsRef.current));
-        }
-      });
-  }, [activeScene, buildMarkers]);
+    void loadSceneProgressive(viewer, activeScene, true);
+  }, [activeScene, loadSceneProgressive]);
 
   function handleStart() {
     setStarted(true);

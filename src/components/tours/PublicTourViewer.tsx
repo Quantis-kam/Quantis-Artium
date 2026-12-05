@@ -20,6 +20,13 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EstablishmentType, HotspotKind } from '@/db/schema/enums';
 import type { Dictionary } from '@/i18n';
+import {
+  getFallbackPanoramaUrls,
+  getInitialPanoramaUrl,
+  isPortraitMobileViewport,
+  prepareSafeHdPanorama,
+  shouldUpgradeToFullHd,
+} from '@/lib/media/progressive-panorama';
 import type { SerializedSceneView } from './SceneUploadManager';
 import type { SerializedHotspotView } from './TourEditor360';
 import type { SerializedTourSummary } from './ToursOverviewPanel';
@@ -59,24 +66,6 @@ function escapeHtml(raw: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function selectProgressiveUrl(scene: SerializedSceneView): string | null {
-  if (typeof window === 'undefined') {
-    return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
-  }
-  const nav = navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
-  };
-  const isVerySlowConnection =
-    Boolean(nav.connection?.saveData) ||
-    nav.connection?.effectiveType === 'slow-2g' ||
-    nav.connection?.effectiveType === '2g';
-
-  if (isVerySlowConnection) {
-    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
-  }
-  return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
 }
 
 function buildPublicPinElement(
@@ -151,6 +140,7 @@ export function PublicTourViewer({
   const viewerRef = useRef<Viewer | null>(null);
   const markersPluginRef = useRef<MarkersPlugin | null>(null);
   const loadedSceneIdRef = useRef<string | null>(null);
+  const hdAbortRef = useRef<AbortController | null>(null);
   const lastMarkerActivationRef = useRef<{ id: string; at: number } | null>(null);
 
   const hotspotsRef = useRef(activeSceneHotspots);
@@ -211,6 +201,76 @@ export function PublicTourViewer({
     };
   }
 
+  async function loadPanoramaProgressive(
+    viewer: Viewer,
+    scene: SerializedSceneView,
+    withTransition: boolean
+  ): Promise<void> {
+    hdAbortRef.current?.abort();
+    const initialUrl = getInitialPanoramaUrl(scene);
+    if (!initialUrl) {
+      return;
+    }
+    const candidates = [initialUrl, ...getFallbackPanoramaUrls(scene, initialUrl)];
+    const zoom = isPortraitMobileViewport() ? 45 : 35;
+
+    let loadedUrl: string | null = null;
+    for (const candidateUrl of candidates) {
+      if (loadedSceneIdRef.current !== scene.id) {
+        return;
+      }
+      try {
+        viewer.hideError();
+        await viewer.setPanorama(candidateUrl, {
+          position: { yaw: scene.initialYaw, pitch: scene.initialPitch },
+          zoom,
+          transition: withTransition
+            ? { speed: 900, rotation: true, effect: 'fade' }
+            : false,
+          showLoader: true,
+        });
+        viewer.hideError();
+        loadedUrl = candidateUrl;
+        break;
+      } catch {
+        // Essai automatique sur la résolution inférieure
+      }
+    }
+
+    if (loadedSceneIdRef.current !== scene.id) {
+      return;
+    }
+    markersPluginRef.current?.setMarkers(
+      hotspotsRef.current.map(buildMarkerConfig)
+    );
+
+    if (!loadedUrl || !shouldUpgradeToFullHd(scene, loadedUrl) || !scene.fullUrl) {
+      return;
+    }
+
+    const controller = new AbortController();
+    hdAbortRef.current = controller;
+    const prepared = await prepareSafeHdPanorama(scene.fullUrl, controller.signal);
+    if (!prepared) {
+      return;
+    }
+    try {
+      if (controller.signal.aborted || loadedSceneIdRef.current !== scene.id) {
+        return;
+      }
+      await viewer.setPanorama(prepared.url, {
+        position: viewer.getPosition(),
+        zoom: viewer.getZoomLevel(),
+        transition: false,
+        showLoader: false,
+      });
+    } catch {
+      // Conserver silencieusement l'aperçu 2K déjà affiché
+    } finally {
+      prepared.revoke();
+    }
+  }
+
   useEffect(() => {
     if (!containerRef.current || !activeScene || viewerRef.current) {
       return;
@@ -219,20 +279,19 @@ export function PublicTourViewer({
     let cancelled = false;
     let instance: Viewer | null = null;
     const initialScene = activeScene;
-    const initialUrl = selectProgressiveUrl(initialScene);
-    if (!initialUrl) {
-      return;
-    }
 
     async function boot() {
-      const [{ Viewer: PsvViewer }, { MarkersPlugin: PsvMarkersPlugin }, autorotateMod] =
-        await Promise.all([
-          import('@photo-sphere-viewer/core'),
-          import('@photo-sphere-viewer/markers-plugin'),
-          autoRotate
-            ? import('@photo-sphere-viewer/autorotate-plugin')
-            : Promise.resolve(null),
-        ]);
+      const [
+        { Viewer: PsvViewer, EquirectangularAdapter },
+        { MarkersPlugin: PsvMarkersPlugin },
+        autorotateMod,
+      ] = await Promise.all([
+        import('@photo-sphere-viewer/core'),
+        import('@photo-sphere-viewer/markers-plugin'),
+        autoRotate
+          ? import('@photo-sphere-viewer/autorotate-plugin')
+          : Promise.resolve(null),
+      ]);
 
       if (cancelled || !containerRef.current) {
         return;
@@ -253,17 +312,12 @@ export function PublicTourViewer({
         ]);
       }
 
-      const isPortraitMobile =
-        typeof window !== 'undefined' &&
-        window.innerWidth < 640 &&
-        window.innerHeight > window.innerWidth;
-
       instance = new PsvViewer({
         container: containerRef.current,
-        panorama: initialUrl!,
+        adapter: [EquirectangularAdapter, { useXmpData: false }],
         defaultYaw: initialScene.initialYaw,
         defaultPitch: initialScene.initialPitch,
-        defaultZoomLvl: isPortraitMobile ? 45 : 35,
+        defaultZoomLvl: isPortraitMobileViewport() ? 45 : 35,
         mousewheelCtrlKey: scrollFriendly,
         navbar: ['zoom', 'move', 'fullscreen'],
         lang: {
@@ -271,6 +325,7 @@ export function PublicTourViewer({
           twoFingers: labels.twoFingersHint,
           loading: labels.loadingText,
           fullscreen: labels.fullscreenButton,
+          loadError: labels.loadError,
         },
         plugins: plugins as never,
       });
@@ -291,13 +346,15 @@ export function PublicTourViewer({
       markersPluginRef.current = markersPlugin;
       loadedSceneIdRef.current = initialScene.id;
 
-      markersPlugin.setMarkers(hotspotsRef.current.map(buildMarkerConfig));
+      await loadPanoramaProgressive(instance, initialScene, false);
     }
 
     void boot();
 
     return () => {
       cancelled = true;
+      hdAbortRef.current?.abort();
+      hdAbortRef.current = null;
       if (instance) {
         instance.destroy();
       }
@@ -316,39 +373,11 @@ export function PublicTourViewer({
     if (loadedSceneIdRef.current === activeScene.id) {
       return;
     }
-    const nextUrl = selectProgressiveUrl(activeScene);
-    if (!nextUrl) {
-      return;
-    }
 
-    const isPortraitMobile =
-      typeof window !== 'undefined' &&
-      window.innerWidth < 640 &&
-      window.innerHeight > window.innerWidth;
     loadedSceneIdRef.current = activeScene.id;
     markersPluginRef.current?.clearMarkers();
-    void viewer
-      .setPanorama(nextUrl, {
-        position: {
-          yaw: activeScene.initialYaw,
-          pitch: activeScene.initialPitch,
-        },
-        zoom: isPortraitMobile ? 45 : 35,
-        transition: {
-          speed: 900,
-          rotation: true,
-          effect: 'fade',
-        },
-        showLoader: true,
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (loadedSceneIdRef.current === activeScene.id) {
-          markersPluginRef.current?.setMarkers(
-            hotspotsRef.current.map(buildMarkerConfig)
-          );
-        }
-      });
+    void loadPanoramaProgressive(viewer, activeScene, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeScene]);
 
   async function handleCopyShareLink() {

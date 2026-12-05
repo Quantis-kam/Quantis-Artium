@@ -412,7 +412,8 @@
     "goTo": "Aller à",
     "ctrlZoomHint": "Maintenez Ctrl + molette pour zoomer",
     "twoFingersHint": "Utilisez deux doigts pour naviguer",
-    "loadingText": "Chargement de la scène 360°…"
+    "loadingText": "Chargement de la scène 360°…",
+    "loadError": "Connexion lente : impossible de charger ce panorama pour le moment."
   },
   "captureRequest": {
     "title": "Demander une capture 360° de votre établissement",
