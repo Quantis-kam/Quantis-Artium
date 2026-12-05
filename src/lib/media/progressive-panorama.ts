@@ -1,3 +1,4 @@
+import type { Viewer } from '@photo-sphere-viewer/core';
 import type { SerializedSceneView } from '@/components/tours/SceneUploadManager';
 
 interface NavigatorWithConnection extends Navigator {
@@ -8,17 +9,27 @@ interface NavigatorWithConnection extends Navigator {
 }
 
 let cachedMaxTextureSize: number | null = null;
+const prefetchedUrls = new Set<string>();
 
-function isVerySlowNetwork(): boolean {
+function getConnectionInfo(): NavigatorWithConnection['connection'] | undefined {
   if (typeof navigator === 'undefined') {
-    return false;
+    return undefined;
   }
-  const conn = (navigator as NavigatorWithConnection).connection;
+  return (navigator as NavigatorWithConnection).connection;
+}
+
+export function isVerySlowNetwork(): boolean {
+  const conn = getConnectionInfo();
   return (
     Boolean(conn?.saveData) ||
     conn?.effectiveType === 'slow-2g' ||
     conn?.effectiveType === '2g'
   );
+}
+
+function isModerateNetwork(): boolean {
+  const conn = getConnectionInfo();
+  return conn?.effectiveType === '3g';
 }
 
 export function isMobileViewport(): boolean {
@@ -40,46 +51,7 @@ export function isPortraitMobileViewport(): boolean {
   );
 }
 
-/**
- * URL chargée immédiatement à l'ouverture d'une scène :
- * - sur mobile ou réseau très lent : aperçu 2K léger (~200 Ko) pour un affichage rapide et fiable,
- *   suivi d'une montée silencieuse en HD (4K/6K) en arrière-plan ;
- * - sur ordinateur : pleine définition directement (avec repli automatique en 2K en cas d'erreur).
- */
-export function getInitialPanoramaUrl(
-  scene: SerializedSceneView
-): string | null {
-  if (typeof window === 'undefined') {
-    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
-  }
-  if (isVerySlowNetwork() || isMobileViewport()) {
-    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
-  }
-  return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
-}
-
-/** URLs de secours si l'image principale échoue (réseau instable, limite GPU mobile). */
-export function getFallbackPanoramaUrls(
-  scene: SerializedSceneView,
-  failedUrl: string
-): string[] {
-  const candidates = [scene.previewUrl, scene.fallbackUrl].filter(
-    (u): u is string => Boolean(u) && u !== failedUrl
-  );
-  return Array.from(new Set(candidates));
-}
-
-export function shouldUpgradeToFullHd(
-  scene: SerializedSceneView,
-  initialUrl: string
-): boolean {
-  if (!scene.fullUrl || scene.fullUrl === initialUrl) {
-    return false;
-  }
-  return !isVerySlowNetwork();
-}
-
-function getWebGlMaxTextureSize(): number {
+export function getWebGlMaxTextureSize(): number {
   if (cachedMaxTextureSize !== null) {
     return cachedMaxTextureSize;
   }
@@ -110,45 +82,131 @@ function getWebGlMaxTextureSize(): number {
   return 4096;
 }
 
-function decodeImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const img = new Image();
-    img.decoding = 'async';
-    const onAbort = () => {
-      img.src = '';
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    img.onload = () => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(img);
-    };
-    img.onerror = () => {
-      signal.removeEventListener('abort', onAbort);
-      reject(new Error('Image decode failed'));
-    };
-    img.src = url;
-  });
+function appendResizeWidth(url: string, width: 3072 | 4096): string {
+  if (!url.startsWith('/api/media/')) {
+    return url;
+  }
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}w=${width}`;
 }
 
-function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    canvas.toBlob(
-      (webpBlob) => {
-        if (webpBlob) {
-          resolve(webpBlob);
-          return;
-        }
-        canvas.toBlob((jpegBlob) => resolve(jpegBlob), 'image/jpeg', 0.9);
-      },
-      'image/webp',
-      0.9
-    );
-  });
+/**
+ * URL chargée immédiatement à l'ouverture d'une scène :
+ * - sur mobile ou réseau lent : aperçu 2K très léger (~100–300 Ko) pour un affichage
+ *   quasi instantané et des transitions fluides entre pièces ;
+ * - sur ordinateur : pleine définition directement (avec repli auto vers 2K / fallback).
+ */
+export function getInitialPanoramaUrl(
+  scene: SerializedSceneView
+): string | null {
+  if (typeof window === 'undefined') {
+    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
+  }
+  if (isVerySlowNetwork() || isMobileViewport()) {
+    return scene.previewUrl ?? scene.fullUrl ?? scene.fallbackUrl;
+  }
+  return scene.fullUrl ?? scene.previewUrl ?? scene.fallbackUrl;
+}
+
+/** URLs de secours si l'image principale échoue (réseau instable, limite GPU mobile). */
+export function getFallbackPanoramaUrls(
+  scene: SerializedSceneView,
+  failedUrl: string
+): string[] {
+  const candidates = [scene.previewUrl, scene.fallbackUrl].filter(
+    (u): u is string => Boolean(u) && u !== failedUrl
+  );
+  return Array.from(new Set(candidates));
+}
+
+/**
+ * Retourne l'URL HD optimisée côté serveur (3K ou 4K selon le GPU et le réseau)
+ * afin d'obtenir une netteté HD sur mobile sans aucun redimensionnement `<canvas>`
+ * côté téléphone ni téléchargement 6K massif.
+ */
+export function getHdUpgradeUrl(
+  scene: SerializedSceneView,
+  initialUrl: string
+): string | null {
+  if (!scene.fullUrl || scene.fullUrl === initialUrl || isVerySlowNetwork()) {
+    return null;
+  }
+
+  if (!isMobileViewport()) {
+    return scene.fullUrl;
+  }
+
+  const gpuMax = getWebGlMaxTextureSize();
+  if (gpuMax < 3072) {
+    return null;
+  }
+
+  // Sur 3G ou GPU < 4096 : 3K ultra-léger (~145–555 Ko). Sur 4G/Wi-Fi : 4K net (~197–808 Ko).
+  const targetWidth: 3072 | 4096 =
+    isModerateNetwork() || gpuMax < 4096 ? 3072 : 4096;
+
+  // Ne pas redemander un fichier déjà identique ou non-média
+  if (!scene.fullUrl.startsWith('/api/media/')) {
+    return null;
+  }
+
+  return appendResizeWidth(scene.fullUrl, targetWidth);
+}
+
+/**
+ * Plafonne le pixelRatio WebGL sur mobile à 1,5 afin de diviser jusqu'à 4×
+ * la charge GPU par image (3× DPR -> 1,5×) tout en restant parfaitement net.
+ */
+export function applyMobileWebGlOptimizations(viewer: Viewer): void {
+  if (typeof window === 'undefined' || !isMobileViewport()) {
+    return;
+  }
+  try {
+    const internal = viewer as unknown as {
+      renderer?: {
+        renderer?: {
+          setPixelRatio?: (ratio: number) => void;
+        };
+      };
+    };
+    const safeRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+    internal.renderer?.renderer?.setPixelRatio?.(safeRatio);
+  } catch {
+    // Optionnel : ne jamais bloquer le rendu si l'API interne change
+  }
+}
+
+/**
+ * Précharge discrètement dans le cache navigateur une URL de panorama (ex. pièces voisines)
+ * afin que le changement de pièce soit quasi instantané.
+ */
+export function prefetchPanoramaUrl(
+  url: string | null | undefined,
+  signal?: AbortSignal
+): void {
+  if (!url || typeof window === 'undefined' || isVerySlowNetwork()) {
+    return;
+  }
+  if (prefetchedUrls.has(url)) {
+    return;
+  }
+  prefetchedUrls.add(url);
+
+  void fetch(url, {
+    signal,
+    cache: 'force-cache',
+    credentials: 'same-origin',
+  })
+    .then((res) => {
+      if (!res.ok) {
+        prefetchedUrls.delete(url);
+        return;
+      }
+      return res.blob();
+    })
+    .catch(() => {
+      prefetchedUrls.delete(url);
+    });
 }
 
 export interface PreparedPanoramaHandle {
@@ -157,79 +215,52 @@ export interface PreparedPanoramaHandle {
 }
 
 /**
- * Télécharge et prépare la texture HD en arrière-plan de manière sûre pour les
- * navigateurs mobiles (Firefox Android, Safari iOS) : si la texture 6K dépasse
- * la limite GPU ou le plafond mobile 4K, elle est redimensionnée sur un `<canvas>`
- * standard (évitant les échecs d'OffscreenCanvas / OOM) tout en offrant 4× plus
- * de pixels que l'aperçu 2K.
+ * Télécharge une URL HD en arrière-plan sous forme de Blob prêt à l'emploi
+ * (sans aucun `<canvas>` ni ré-encodage sur le CPU du téléphone) afin que
+ * `viewer.setPanorama` bascule instantanément sans double requête réseau.
  */
-export async function prepareSafeHdPanorama(
-  fullUrl: string,
+export async function fetchPanoramaBlob(
+  url: string,
   signal: AbortSignal
 ): Promise<PreparedPanoramaHandle | null> {
-  const response = await fetch(fullUrl, { signal, cache: 'force-cache' });
-  if (!response.ok || signal.aborted) {
-    return null;
-  }
-  const blob = await response.blob();
-  if (signal.aborted || blob.size === 0) {
-    return null;
-  }
-
-  const rawObjectUrl = URL.createObjectURL(blob);
   try {
-    const img = await decodeImage(rawObjectUrl, signal);
-    if (signal.aborted) {
-      URL.revokeObjectURL(rawObjectUrl);
+    const response = await fetch(url, {
+      signal,
+      cache: 'force-cache',
+      credentials: 'same-origin',
+    });
+    if (!response.ok || signal.aborted) {
       return null;
     }
-
-    const gpuMax = getWebGlMaxTextureSize();
-    // Sur mobile : plafond 4096px (4K net, 4× plus fin que 2K, sans saturer la RAM mobile).
-    const safeMaxWidth = isMobileViewport() ? Math.min(gpuMax, 4096) : gpuMax;
-
-    if (img.naturalWidth <= safeMaxWidth) {
-      return {
-        url: rawObjectUrl,
-        revoke: () => URL.revokeObjectURL(rawObjectUrl),
-      };
-    }
-
-    const scale = safeMaxWidth / img.naturalWidth;
-    const targetWidth = Math.max(2048, Math.round(img.naturalWidth * scale));
-    const targetHeight = Math.max(1024, Math.round(img.naturalHeight * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetWidth;
-    canvas.height = targetHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      URL.revokeObjectURL(rawObjectUrl);
+    const blob = await response.blob();
+    if (signal.aborted || blob.size === 0) {
       return null;
     }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-    URL.revokeObjectURL(rawObjectUrl);
-
-    if (signal.aborted) {
-      return null;
-    }
-
-    const scaledBlob = await canvasToBlob(canvas);
-    canvas.width = 0;
-    canvas.height = 0;
-    if (!scaledBlob || signal.aborted) {
-      return null;
-    }
-    const scaledUrl = URL.createObjectURL(scaledBlob);
+    prefetchedUrls.add(url);
+    const objectUrl = URL.createObjectURL(blob);
     return {
-      url: scaledUrl,
-      revoke: () => URL.revokeObjectURL(scaledUrl),
+      url: objectUrl,
+      revoke: () => URL.revokeObjectURL(objectUrl),
     };
   } catch {
-    URL.revokeObjectURL(rawObjectUrl);
     return null;
   }
 }
 
+export function sleepAbortable(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}

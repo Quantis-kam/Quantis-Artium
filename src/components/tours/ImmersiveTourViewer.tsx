@@ -34,11 +34,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RoomCategory } from '@/db/schema/enums';
 import type { Dictionary } from '@/i18n';
 import {
+  applyMobileWebGlOptimizations,
+  fetchPanoramaBlob,
   getFallbackPanoramaUrls,
+  getHdUpgradeUrl,
   getInitialPanoramaUrl,
+  isMobileViewport,
   isPortraitMobileViewport,
-  prepareSafeHdPanorama,
-  shouldUpgradeToFullHd,
+  prefetchPanoramaUrl,
+  sleepAbortable,
 } from '@/lib/media/progressive-panorama';
 import type { PublicEstablishmentDisplay } from './PublicTourViewer';
 import type { SerializedSceneView } from './SceneUploadManager';
@@ -149,6 +153,7 @@ export function ImmersiveTourViewer({
   const [stripOpen, setStripOpen] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeInfo, setActiveInfo] = useState<SerializedHotspotView | null>(null);
+  const [isLoadingScene, setIsLoadingScene] = useState(false);
   const [autorotating, setAutorotating] = useState(false);
   const [gyroSupported, setGyroSupported] = useState(false);
   const [gyroOn, setGyroOn] = useState(false);
@@ -171,18 +176,29 @@ export function ImmersiveTourViewer({
     return seen;
   }, [scenes]);
 
-  const stripScenes = useMemo(
-    () =>
-      [...scenes]
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-        .filter((s) => category === 'all' || s.roomCategory === category),
-    [scenes, category]
+  const allSorted = useMemo(
+    () => [...scenes].sort((a, b) => a.sortOrder - b.sortOrder),
+    [scenes]
   );
 
-  const activeHotspots = useMemo(
-    () => (activeScene ? hotspots.filter((h) => h.sceneId === activeScene.id) : []),
-    [hotspots, activeScene]
+  const stripScenes = useMemo(
+    () =>
+      allSorted.filter((s) => category === 'all' || s.roomCategory === category),
+    [allSorted, category]
   );
+
+  const hotspotsBySceneId = useMemo(() => {
+    const map = new Map<string, SerializedHotspotView[]>();
+    for (const h of hotspots) {
+      const list = map.get(h.sceneId);
+      if (list) {
+        list.push(h);
+      } else {
+        map.set(h.sceneId, [h]);
+      }
+    }
+    return map;
+  }, [hotspots]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<Viewer | null>(null);
@@ -191,12 +207,18 @@ export function ImmersiveTourViewer({
   const gyroRef = useRef<GyroscopePlugin | null>(null);
   const stereoRef = useRef<StereoPlugin | null>(null);
   const loadedSceneIdRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const navTokenRef = useRef(0);
   const hdAbortRef = useRef<AbortController | null>(null);
-  const navigatingRef = useRef(false);
   const lastMarkerActivationRef = useRef<{ id: string; at: number } | null>(null);
+  const thumbButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
-  const hotspotsRef = useRef(activeHotspots);
-  hotspotsRef.current = activeHotspots;
+  const activeSceneRef = useRef(activeScene);
+  activeSceneRef.current = activeScene;
+  const allSortedRef = useRef(allSorted);
+  allSortedRef.current = allSorted;
+  const hotspotsBySceneIdRef = useRef(hotspotsBySceneId);
+  hotspotsBySceneIdRef.current = hotspotsBySceneId;
   const scenesByIdRef = useRef(scenesById);
   scenesByIdRef.current = scenesById;
 
@@ -264,29 +286,32 @@ export function ImmersiveTourViewer({
     });
   }, []);
 
-  /** Effet « on avance » : la caméra se tourne et zoome vers la porte, puis on change d'espace. */
+  /** Transition réactive vers une autre pièce (préchargement immédiat + zoom court si hotspot). */
   const goToScene = useCallback(
     async (sceneId: string, from?: { yaw: number; pitch: number }) => {
-      if (navigatingRef.current) {
-        return;
-      }
+      const target = scenesByIdRef.current.get(sceneId);
+      prefetchPanoramaUrl(target?.previewUrl ?? target?.fullUrl);
+
+      const navToken = ++navTokenRef.current;
       const viewer = viewerRef.current;
       setActiveInfo(null);
       autorotateRef.current?.stop();
+      viewer?.stopAnimation();
+
       if (viewer && from) {
-        navigatingRef.current = true;
         try {
           await viewer.animate({
             yaw: from.yaw,
             pitch: Math.max(-0.35, Math.min(0.2, from.pitch)),
-            zoom: Math.min(80, viewer.getZoomLevel() + 28),
-            speed: 900,
+            zoom: Math.min(80, viewer.getZoomLevel() + 20),
+            speed: isMobileViewport() ? 240 : 420,
           });
         } catch {
           // animation interrompue par l'utilisateur : on continue
-        } finally {
-          navigatingRef.current = false;
         }
+      }
+      if (navTokenRef.current !== navToken) {
+        return;
       }
       setActiveSceneId(sceneId);
     },
@@ -303,28 +328,37 @@ export function ImmersiveTourViewer({
       withTransition: boolean
     ) => {
       hdAbortRef.current?.abort();
+      const seq = ++loadSeqRef.current;
+      loadedSceneIdRef.current = scene.id;
+
       const initialUrl = getInitialPanoramaUrl(scene);
       if (!initialUrl) {
         return;
       }
       const candidates = [initialUrl, ...getFallbackPanoramaUrls(scene, initialUrl)];
       const zoom = isPortraitMobileViewport() ? 45 : 30;
+      const transitionSpeed = isMobileViewport() ? 240 : 450;
+
+      setIsLoadingScene(true);
 
       let loadedUrl: string | null = null;
       for (const candidateUrl of candidates) {
-        if (loadedSceneIdRef.current !== scene.id) {
+        if (loadSeqRef.current !== seq) {
           return;
         }
         try {
           viewer.hideError();
-          await viewer.setPanorama(candidateUrl, {
+          const ok = await viewer.setPanorama(candidateUrl, {
             position: { yaw: scene.initialYaw, pitch: scene.initialPitch },
             zoom,
             transition: withTransition
-              ? { speed: 950, rotation: false, effect: 'fade' }
+              ? { speed: transitionSpeed, rotation: false, effect: 'fade' }
               : false,
             showLoader: false,
           });
+          if (loadSeqRef.current !== seq || ok === false) {
+            return;
+          }
           viewer.hideError();
           loadedUrl = candidateUrl;
           break;
@@ -333,28 +367,71 @@ export function ImmersiveTourViewer({
         }
       }
 
-      if (loadedSceneIdRef.current !== scene.id) {
+      if (loadSeqRef.current !== seq) {
         return;
       }
-      markersRef.current?.setMarkers(buildMarkers(hotspotsRef.current));
+      setIsLoadingScene(false);
 
-      if (!loadedUrl || !shouldUpgradeToFullHd(scene, loadedUrl) || !scene.fullUrl) {
-        return;
-      }
+      const sceneHotspots = hotspotsBySceneIdRef.current.get(scene.id) ?? [];
+      markersRef.current?.setMarkers(buildMarkers(sceneHotspots));
 
       const controller = new AbortController();
       hdAbortRef.current = controller;
-      const prepared = await prepareSafeHdPanorama(scene.fullUrl, controller.signal);
+
+      // Préchargement discret des 2 pièces voisines (hotspots + ordre de visite)
+      const neighborIds = new Set<string>();
+      for (const h of sceneHotspots) {
+        if (h.kind === 'navigation' && h.targetSceneId && h.targetSceneId !== scene.id) {
+          neighborIds.add(h.targetSceneId);
+        }
+      }
+      const sorted = allSortedRef.current;
+      const idx = sorted.findIndex((s) => s.id === scene.id);
+      if (idx >= 0 && sorted.length > 1) {
+        const nextScene = sorted[(idx + 1) % sorted.length];
+        if (nextScene && nextScene.id !== scene.id) {
+          neighborIds.add(nextScene.id);
+        }
+      }
+
+      const waited = await sleepAbortable(350, controller.signal);
+      if (!waited || loadSeqRef.current !== seq) {
+        return;
+      }
+
+      let prefetchedCount = 0;
+      for (const neighborId of neighborIds) {
+        if (prefetchedCount >= 2) {
+          break;
+        }
+        const neighbor = scenesByIdRef.current.get(neighborId);
+        const preview = neighbor?.previewUrl ?? neighbor?.fallbackUrl;
+        if (preview) {
+          prefetchPanoramaUrl(preview, controller.signal);
+          prefetchedCount += 1;
+        }
+      }
+
+      const hdUrl = loadedUrl ? getHdUpgradeUrl(scene, loadedUrl) : null;
+      if (!hdUrl) {
+        return;
+      }
+
+      const waitedHd = await sleepAbortable(550, controller.signal);
+      if (!waitedHd || loadSeqRef.current !== seq) {
+        return;
+      }
+
+      const prepared = await fetchPanoramaBlob(hdUrl, controller.signal);
       if (!prepared) {
         return;
       }
       try {
-        if (controller.signal.aborted || loadedSceneIdRef.current !== scene.id) {
+        if (controller.signal.aborted || loadSeqRef.current !== seq) {
           return;
         }
+        // Sans `position` ni `zoom` : remplacement de texture sans stopper l'inertie tactile
         await viewer.setPanorama(prepared.url, {
-          position: viewer.getPosition(),
-          zoom: viewer.getZoomLevel(),
           transition: false,
           showLoader: false,
         });
@@ -389,11 +466,13 @@ export function ImmersiveTourViewer({
         return;
       }
 
+      const targetScene = activeSceneRef.current ?? firstScene;
+
       instance = new core.Viewer({
         container: containerRef.current,
         adapter: [core.EquirectangularAdapter, { useXmpData: false }],
-        defaultYaw: firstScene.initialYaw,
-        defaultPitch: firstScene.initialPitch,
+        defaultYaw: targetScene.initialYaw,
+        defaultPitch: targetScene.initialPitch,
         defaultZoomLvl: isPortraitMobileViewport() ? 45 : 30,
         navbar: false,
         loadingTxt: '',
@@ -420,13 +499,19 @@ export function ImmersiveTourViewer({
         ],
       });
 
+      applyMobileWebGlOptimizations(instance);
+
       const markers = instance.getPlugin<MarkersPlugin>(markersMod.MarkersPlugin);
       const autorotate = instance.getPlugin<AutorotatePlugin>(autorotateMod.AutorotatePlugin);
       const gyro = instance.getPlugin<GyroscopePlugin>(gyroMod.GyroscopePlugin);
       const stereo = instance.getPlugin<StereoPlugin>(stereoMod.StereoPlugin);
 
       markers.addEventListener('select-marker', (event) => {
-        const matched = hotspotsRef.current.find((h) => h.id === event.marker.id);
+        const currentId = loadedSceneIdRef.current;
+        const currentHotspots = currentId
+          ? (hotspotsBySceneIdRef.current.get(currentId) ?? [])
+          : [];
+        const matched = currentHotspots.find((h) => h.id === event.marker.id);
         if (matched) {
           activateHotspotRef.current(matched);
         }
@@ -444,9 +529,8 @@ export function ImmersiveTourViewer({
       autorotateRef.current = autorotate;
       gyroRef.current = gyro;
       stereoRef.current = stereo;
-      loadedSceneIdRef.current = firstScene.id;
 
-      void loadSceneProgressive(instance, firstScene, false);
+      void loadSceneProgressive(instance, targetScene, false);
 
       gyro
         .isSupported()
@@ -488,6 +572,15 @@ export function ImmersiveTourViewer({
     void loadSceneProgressive(viewer, activeScene, true);
   }, [activeScene, loadSceneProgressive]);
 
+  // Centrer automatiquement la miniature de l'espace actif dans le ruban inférieur
+  useEffect(() => {
+    if (!activeScene) {
+      return;
+    }
+    const el = thumbButtonRefs.current.get(activeScene.id);
+    el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [activeScene]);
+
   function handleStart() {
     setStarted(true);
     void autorotateRef.current?.start();
@@ -527,10 +620,6 @@ export function ImmersiveTourViewer({
     }
   }
 
-  const allSorted = useMemo(
-    () => [...scenes].sort((a, b) => a.sortOrder - b.sortOrder),
-    [scenes]
-  );
   const globalIndex = allSorted.findIndex((s) => s.id === activeScene?.id);
 
   const mapsQuery = [establishment.name, establishment.address, establishment.city, establishment.country]
@@ -608,21 +697,34 @@ export function ImmersiveTourViewer({
           started ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        <div className="qa-tour-glass flex min-w-0 items-center gap-3 rounded-2xl py-2 pr-4 pl-2">
+        <button
+          type="button"
+          onClick={() => setPanelOpen((v) => !v)}
+          aria-label={labels.roomsTitle}
+          title={labels.roomsTitle}
+          className="qa-tour-glass flex min-w-0 touch-manipulation items-center gap-3 rounded-2xl py-2 pr-3.5 pl-2 text-left transition hover:border-[#dfc084]/45"
+        >
           <div className="qa-tour-monogram qa-tour-monogram--sm">{monogram}</div>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{establishment.name}</p>
-            <p className="truncate text-xs text-white/70">
-              {activeScene.title}
+            <p className="flex items-center gap-1.5 truncate text-xs text-white/75">
+              {isLoadingScene ? (
+                <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#dfc084]" />
+              ) : null}
+              <span className="truncate">{activeScene.title}</span>
               {globalIndex >= 0 ? (
-                <span className="text-white/45">
-                  {' '}
+                <span className="shrink-0 text-white/45">
                   · {globalIndex + 1}/{allSorted.length}
                 </span>
               ) : null}
             </p>
           </div>
-        </div>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-[#dfc084] transition-transform ${
+              panelOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
 
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={copyLink} className="qa-tour-icon" aria-label={labels.shareButton} title={copied ? labels.linkCopied : labels.shareButton}>
@@ -773,6 +875,13 @@ export function ImmersiveTourViewer({
             {stripScenes.map((s) => (
               <button
                 key={s.id}
+                ref={(node) => {
+                  if (node) {
+                    thumbButtonRefs.current.set(s.id, node);
+                  } else {
+                    thumbButtonRefs.current.delete(s.id);
+                  }
+                }}
                 type="button"
                 onClick={() => void goToScene(s.id)}
                 aria-label={`${labels.goTo} ${s.title}`}

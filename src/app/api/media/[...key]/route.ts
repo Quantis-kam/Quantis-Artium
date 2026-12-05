@@ -1,8 +1,22 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import sharp from 'sharp';
 import { authorizeMediaKeyAccess } from '@/db/repositories/tours';
 import { getServerSession, SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { AppError, handleApiError } from '@/lib/errors';
 import { getStorageAdapter } from '@/lib/storage';
+
+const ALLOWED_RESIZE_WIDTHS = new Set([1024, 2048, 3072, 4096]);
+
+function parseRequestedWidth(raw: string | null): number | null {
+  if (!raw) {
+    return null;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || !ALLOWED_RESIZE_WIDTHS.has(parsed)) {
+    return null;
+  }
+  return parsed;
+}
 
 export async function GET(
   request: NextRequest,
@@ -25,8 +39,31 @@ export async function GET(
       throw new AppError(404, 'NOT_FOUND', 'Fichier média introuvable.');
     }
 
+    let body: Buffer = stored.body;
+    let contentType = stored.contentType;
+
+    const requestedWidth = parseRequestedWidth(
+      request.nextUrl.searchParams.get('w')
+    );
+    if (requestedWidth && contentType.startsWith('image/')) {
+      try {
+        const meta = await sharp(stored.body).metadata();
+        if (meta.width && meta.width > requestedWidth) {
+          const quality = requestedWidth >= 4096 ? 76 : 78;
+          body = await sharp(stored.body)
+            .resize({ width: requestedWidth, withoutEnlargement: true })
+            .webp({ quality, effort: 4 })
+            .toBuffer();
+          contentType = 'image/webp';
+        }
+      } catch {
+        // En cas d'échec de redimensionnement, servir l'objet d'origine tel quel
+      }
+    }
+
     const headers: Record<string, string> = {
-      'Content-Type': stored.contentType,
+      'Content-Type': contentType,
+      'Content-Length': String(body.byteLength),
       'Cache-Control': isPublic
         ? 'public, max-age=31536000, immutable'
         : 'private, max-age=300',
@@ -38,7 +75,7 @@ export async function GET(
         'public, max-age=31536000, immutable';
     }
 
-    return new NextResponse(new Uint8Array(stored.body), {
+    return new NextResponse(new Uint8Array(body), {
       status: 200,
       headers,
     });

@@ -21,11 +21,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EstablishmentType, HotspotKind } from '@/db/schema/enums';
 import type { Dictionary } from '@/i18n';
 import {
+  applyMobileWebGlOptimizations,
+  fetchPanoramaBlob,
   getFallbackPanoramaUrls,
+  getHdUpgradeUrl,
   getInitialPanoramaUrl,
+  isMobileViewport,
   isPortraitMobileViewport,
-  prepareSafeHdPanorama,
-  shouldUpgradeToFullHd,
+  prefetchPanoramaUrl,
+  sleepAbortable,
 } from '@/lib/media/progressive-panorama';
 import type { SerializedSceneView } from './SceneUploadManager';
 import type { SerializedHotspotView } from './TourEditor360';
@@ -120,6 +124,7 @@ export function PublicTourViewer({
   );
   const [activeInfoHotspot, setActiveInfoHotspot] =
     useState<SerializedHotspotView | null>(null);
+  const [isLoadingScene, setIsLoadingScene] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
 
@@ -128,23 +133,41 @@ export function PublicTourViewer({
     [scenes, activeSceneId]
   );
 
-  const activeSceneHotspots = useMemo(
-    () =>
-      activeScene
-        ? hotspots.filter((h) => h.sceneId === activeScene.id)
-        : [],
-    [hotspots, activeScene]
+  const scenesById = useMemo(
+    () => new Map(scenes.map((s) => [s.id, s])),
+    [scenes]
   );
 
+  const hotspotsBySceneId = useMemo(() => {
+    const map = new Map<string, SerializedHotspotView[]>();
+    for (const h of hotspots) {
+      const list = map.get(h.sceneId);
+      if (list) {
+        list.push(h);
+      } else {
+        map.set(h.sceneId, [h]);
+      }
+    }
+    return map;
+  }, [hotspots]);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<Viewer | null>(null);
   const markersPluginRef = useRef<MarkersPlugin | null>(null);
   const loadedSceneIdRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
   const hdAbortRef = useRef<AbortController | null>(null);
   const lastMarkerActivationRef = useRef<{ id: string; at: number } | null>(null);
 
-  const hotspotsRef = useRef(activeSceneHotspots);
-  hotspotsRef.current = activeSceneHotspots;
+  const activeSceneRef = useRef(activeScene);
+  activeSceneRef.current = activeScene;
+  const scenesRef = useRef(scenes);
+  scenesRef.current = scenes;
+  const scenesByIdRef = useRef(scenesById);
+  scenesByIdRef.current = scenesById;
+  const hotspotsBySceneIdRef = useRef(hotspotsBySceneId);
+  hotspotsBySceneIdRef.current = hotspotsBySceneId;
 
   const handlersRef = useRef({
     activate: (hotspot: SerializedHotspotView) => {
@@ -156,6 +179,8 @@ export function PublicTourViewer({
       lastMarkerActivationRef.current = { id: hotspot.id, at: now };
       setHasInteracted(true);
       if (hotspot.kind === 'navigation' && hotspot.targetSceneId) {
+        const target = scenesByIdRef.current.get(hotspot.targetSceneId);
+        prefetchPanoramaUrl(target?.previewUrl ?? target?.fullUrl);
         setActiveInfoHotspot(null);
         setActiveSceneId(hotspot.targetSceneId);
       } else {
@@ -207,28 +232,40 @@ export function PublicTourViewer({
     withTransition: boolean
   ): Promise<void> {
     hdAbortRef.current?.abort();
+    const seq = ++loadSeqRef.current;
+    loadedSceneIdRef.current = scene.id;
+
     const initialUrl = getInitialPanoramaUrl(scene);
     if (!initialUrl) {
       return;
     }
     const candidates = [initialUrl, ...getFallbackPanoramaUrls(scene, initialUrl)];
     const zoom = isPortraitMobileViewport() ? 45 : 35;
+    const transitionSpeed = isMobileViewport() ? 240 : 500;
+
+    setIsLoadingScene(true);
 
     let loadedUrl: string | null = null;
     for (const candidateUrl of candidates) {
-      if (loadedSceneIdRef.current !== scene.id) {
+      if (loadSeqRef.current !== seq) {
         return;
       }
       try {
         viewer.hideError();
-        await viewer.setPanorama(candidateUrl, {
+        const ok = await viewer.setPanorama(candidateUrl, {
           position: { yaw: scene.initialYaw, pitch: scene.initialPitch },
           zoom,
           transition: withTransition
-            ? { speed: 900, rotation: true, effect: 'fade' }
+            ? { speed: transitionSpeed, rotation: false, effect: 'fade' }
             : false,
-          showLoader: true,
+          showLoader: false,
         });
+        if (loadSeqRef.current !== seq) {
+          return;
+        }
+        if (ok === false) {
+          return;
+        }
         viewer.hideError();
         loadedUrl = candidateUrl;
         break;
@@ -237,30 +274,73 @@ export function PublicTourViewer({
       }
     }
 
-    if (loadedSceneIdRef.current !== scene.id) {
+    if (loadSeqRef.current !== seq) {
       return;
     }
-    markersPluginRef.current?.setMarkers(
-      hotspotsRef.current.map(buildMarkerConfig)
-    );
+    setIsLoadingScene(false);
 
-    if (!loadedUrl || !shouldUpgradeToFullHd(scene, loadedUrl) || !scene.fullUrl) {
-      return;
-    }
+    const sceneHotspots = hotspotsBySceneIdRef.current.get(scene.id) ?? [];
+    markersPluginRef.current?.setMarkers(sceneHotspots.map(buildMarkerConfig));
 
+    // Préchargement discret des pièces voisines pour des transitions instantanées
     const controller = new AbortController();
     hdAbortRef.current = controller;
-    const prepared = await prepareSafeHdPanorama(scene.fullUrl, controller.signal);
+
+    const neighborIds = new Set<string>();
+    for (const h of sceneHotspots) {
+      if (h.kind === 'navigation' && h.targetSceneId && h.targetSceneId !== scene.id) {
+        neighborIds.add(h.targetSceneId);
+      }
+    }
+    const list = scenesRef.current;
+    const currentIdx = list.findIndex((s) => s.id === scene.id);
+    if (currentIdx >= 0 && list.length > 1) {
+      const nextScene = list[(currentIdx + 1) % list.length];
+      if (nextScene && nextScene.id !== scene.id) {
+        neighborIds.add(nextScene.id);
+      }
+    }
+
+    const hdUrl = loadedUrl ? getHdUpgradeUrl(scene, loadedUrl) : null;
+
+    // Laisser la scène initiale se stabiliser avant de solliciter la bande passante mobile
+    const waited = await sleepAbortable(350, controller.signal);
+    if (!waited || loadSeqRef.current !== seq) {
+      return;
+    }
+
+    let prefetchedCount = 0;
+    for (const neighborId of neighborIds) {
+      if (prefetchedCount >= 2) {
+        break;
+      }
+      const neighbor = scenesByIdRef.current.get(neighborId);
+      const preview = neighbor?.previewUrl ?? neighbor?.fallbackUrl;
+      if (preview) {
+        prefetchPanoramaUrl(preview, controller.signal);
+        prefetchedCount += 1;
+      }
+    }
+
+    if (!hdUrl) {
+      return;
+    }
+
+    const waitedHd = await sleepAbortable(550, controller.signal);
+    if (!waitedHd || loadSeqRef.current !== seq) {
+      return;
+    }
+
+    const prepared = await fetchPanoramaBlob(hdUrl, controller.signal);
     if (!prepared) {
       return;
     }
     try {
-      if (controller.signal.aborted || loadedSceneIdRef.current !== scene.id) {
+      if (controller.signal.aborted || loadSeqRef.current !== seq) {
         return;
       }
+      // Sans `position` ni `zoom` : PSV remplace la texture sur place sans interrompre le glisser tactile
       await viewer.setPanorama(prepared.url, {
-        position: viewer.getPosition(),
-        zoom: viewer.getZoomLevel(),
         transition: false,
         showLoader: false,
       });
@@ -312,11 +392,13 @@ export function PublicTourViewer({
         ]);
       }
 
+      const targetScene = activeSceneRef.current ?? initialScene;
+
       instance = new PsvViewer({
         container: containerRef.current,
         adapter: [EquirectangularAdapter, { useXmpData: false }],
-        defaultYaw: initialScene.initialYaw,
-        defaultPitch: initialScene.initialPitch,
+        defaultYaw: targetScene.initialYaw,
+        defaultPitch: targetScene.initialPitch,
         defaultZoomLvl: isPortraitMobileViewport() ? 45 : 35,
         mousewheelCtrlKey: scrollFriendly,
         navbar: ['zoom', 'move', 'fullscreen'],
@@ -330,11 +412,17 @@ export function PublicTourViewer({
         plugins: plugins as never,
       });
 
+      applyMobileWebGlOptimizations(instance);
+
       const markersPlugin =
         instance.getPlugin<MarkersPlugin>(PsvMarkersPlugin);
 
       markersPlugin.addEventListener('select-marker', (event) => {
-        const matched = hotspotsRef.current.find(
+        const currentId = loadedSceneIdRef.current;
+        const currentHotspots = currentId
+          ? (hotspotsBySceneIdRef.current.get(currentId) ?? [])
+          : [];
+        const matched = currentHotspots.find(
           (h) => h.id === event.marker.id
         );
         if (matched) {
@@ -344,9 +432,8 @@ export function PublicTourViewer({
 
       viewerRef.current = instance;
       markersPluginRef.current = markersPlugin;
-      loadedSceneIdRef.current = initialScene.id;
 
-      await loadPanoramaProgressive(instance, initialScene, false);
+      await loadPanoramaProgressive(instance, targetScene, false);
     }
 
     void boot();
@@ -411,6 +498,7 @@ export function PublicTourViewer({
         <>
           {/* Visionneuse immersive */}
           <div
+            ref={stageRef}
             onPointerDown={() => setHasInteracted(true)}
             className={`relative overflow-hidden rounded-3xl border ${
               isDark
@@ -426,8 +514,11 @@ export function PublicTourViewer({
               />
             ) : null}
 
-            <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-full border border-white/15 bg-[#0b0e14]/80 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md">
-              {activeScene.title}
+            <div className="pointer-events-none absolute top-4 left-4 z-20 flex items-center gap-2 rounded-full border border-white/15 bg-[#0b0e14]/85 px-3.5 py-1.5 text-xs font-medium text-white sm:backdrop-blur-md">
+              {isLoadingScene ? (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[#dfc084]" />
+              ) : null}
+              <span>{activeScene.title}</span>
             </div>
 
             {hintText && !hasInteracted ? (
@@ -482,7 +573,7 @@ export function PublicTourViewer({
             >
               {labels.roomsTitle}
             </h2>
-            <div className="flex gap-3 overflow-x-auto pb-1">
+            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3 sm:overflow-x-auto sm:pb-1">
               {scenes.map((scene) => {
                 const isCurrent = scene.id === activeScene.id;
                 return (
@@ -492,9 +583,17 @@ export function PublicTourViewer({
                     onClick={() => {
                       setHasInteracted(true);
                       setActiveInfoHotspot(null);
+                      prefetchPanoramaUrl(scene.previewUrl ?? scene.fullUrl);
                       setActiveSceneId(scene.id);
+                      const rect = stageRef.current?.getBoundingClientRect();
+                      if (rect && rect.top < 64) {
+                        stageRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'center',
+                        });
+                      }
                     }}
-                    className={`flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl border text-left transition ${
+                    className={`flex w-full touch-manipulation flex-col overflow-hidden rounded-2xl border text-left transition sm:w-44 sm:shrink-0 ${
                       isDark
                         ? isCurrent
                           ? 'border-[#dfc084] bg-white/10 ring-2 ring-[#dfc084]/50'
@@ -505,7 +604,7 @@ export function PublicTourViewer({
                     }`}
                   >
                     <div
-                      className={`h-20 w-full ${
+                      className={`h-16 w-full sm:h-20 ${
                         isDark ? 'bg-[#0b0e14]' : 'bg-[#14181f]/10'
                       }`}
                     >
@@ -514,11 +613,13 @@ export function PublicTourViewer({
                         <img
                           src={scene.thumbnailUrl}
                           alt={scene.title}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : null}
                     </div>
-                    <div className="p-2.5">
+                    <div className="p-2 sm:p-2.5">
                       <p
                         className={`truncate text-xs font-semibold ${
                           isDark ? 'text-white' : 'text-[#14181f]'
