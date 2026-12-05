@@ -1813,48 +1813,54 @@
         "title": "Mensuel",
         "suffix": "/ mois",
         "equivalent": "Sans engagement longue durée",
-        "description": "Idéal pour démarrer rapidement et mesurer vos premières réservations directes.",
+        "description": "Idéal pour démarrer rapidement avec maintenance et évolutions incluses.",
         "features": [
-          "Visite virtuelle 360° HD illimitée",
-          "Carte digitale QR code & commandes",
-          "Réservations directes (0 % commission)",
-          "Paiement Mobile Money & suivi cuisine"
-        ]
+          "Plateforme complète 360° HD, carte QR & réservations",
+          "Nouvelles fonctionnalités incluses gratuitement",
+          "Accompagnement & maintenance technique gratuits",
+          "Paiement Mobile Money & 0 % commission"
+        ],
+        "limitations": []
       },
       "quarterly": {
         "title": "Trimestriel",
         "suffix": "/ trimestre",
         "equivalent": "Soit 28 300 FCFA / mois",
-        "description": "Un trimestre complet pour installer votre vitrine 360° et fidéliser vos clients.",
+        "description": "Un trimestre complet tout inclus pour installer votre vitrine 360°.",
         "features": [
           "Plateforme complète 360° + Maquettes 3D",
-          "QR codes prêts à imprimer (tables & accueil)",
-          "Réservations directes, carte QR & livraisons",
-          "Support WhatsApp prioritaire inclus"
-        ]
+          "Nouvelles fonctionnalités incluses gratuitement",
+          "Accompagnement, support WhatsApp & maintenance gratuits",
+          "QR codes prêts à imprimer (tables & accueil)"
+        ],
+        "limitations": []
       },
       "annual": {
         "title": "Annuel",
         "suffix": "/ an",
         "equivalent": "Soit 25 000 FCFA / mois · Économisez ~59 000 F",
-        "description": "L'abonnement tout inclus pensé pour les hôtels et restaurants toute l'année.",
+        "description": "Le meilleur rapport valeur/prix : tranquillité totale et plateforme toujours à jour.",
         "features": [
-          "Accès complet 360°, Studio 3D & marque blanche",
-          "Capture 360° accompagnée au démarrage",
-          "Mises à jour de la carte & support prioritaire",
-          "Tableau de bord KPI, stocks, caisse & fidélité"
-        ]
+          "Accès complet 360°, Studio 3D, marque blanche & KPI",
+          "Toutes les nouvelles fonctionnalités incluses gratuitement",
+          "Accompagnement & maintenance prioritaires gratuits",
+          "Capture 360° accompagnée au démarrage"
+        ],
+        "limitations": []
       },
       "lifetime": {
         "title": "Licence à vie",
         "suffix": "à vie",
-        "equivalent": "Payez une seule fois · Zéro renouvellement",
-        "description": "Rentabilisé en moins de 20 mois : votre établissement équipé définitivement.",
+        "equivalent": "Paiement unique · Version actuelle sans abonnement",
+        "description": "Payez une seule fois pour utiliser la version actuelle définitivement, sans renouvellement.",
         "features": [
-          "Toutes les fonctionnalités actuelles & futures",
-          "Visites 360° HD, Studio 3D, marque blanche & API",
-          "Déploiement prioritaire sur site au Burkina Faso",
-          "Aucun abonnement mensuel ou annuel à payer"
+          "Version actuelle complète à vie (360°, 3D, QR, réservations)",
+          "Zéro abonnement mensuel ou annuel à payer",
+          "Déploiement sur site au Burkina Faso inclus"
+        ],
+        "limitations": [
+          "Nouvelles fonctionnalités futures en option payante",
+          "Maintenance & accompagnement continu hors forfait"
         ]
       }
     },

@@ -8,6 +8,7 @@ import {
   Compass,
   Layers,
   MapPin,
+  Minus,
   QrCode,
   Smartphone,
   Sparkles,
@@ -706,6 +707,15 @@ export default async function HomePage({
                         <li key={feature} className="flex items-start gap-2">
                           <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#dfc084]" />
                           <span>{feature}</span>
+                        </li>
+                      ))}
+                      {copy.limitations.map((limitation) => (
+                        <li
+                          key={limitation}
+                          className="flex items-start gap-2 text-[#6b7280]"
+                        >
+                          <Minus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9ca3af]" />
+                          <span>{limitation}</span>
                         </li>
                       ))}
                     </ul>
